@@ -75,7 +75,7 @@ jobs:
       - name: Integration test
         run: |
           apt-get install -y --no-install-recommends \
-            kwin-wayland kded6 libkscreen-bin libcap2-bin python3-dbus python3-dbusmock python3-gi fonts-noto-core
+            kwin-wayland kded6 libkscreen-bin libcap2-bin python3-dbus python3-dbusmock python3-gi fonts-noto-core qt6-wayland breeze-cursor-theme kwin-style-breeze
           # O contêiner não oferece CAP_SYS_NICE, e com ela o kwin_wayland nem abriria aqui
           setcap -r "$(command -v kwin_wayland)" || true
           cmake --build obj-x86_64-linux-gnu --target shelltool
