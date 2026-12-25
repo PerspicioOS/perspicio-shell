@@ -1,0 +1,32 @@
+.TH PERSPICIO-SHELL 1 "2026-12-25" "0.1.1" "Perspicio OS"
+.SH NOME
+perspicio-shell, perspicio-shell-session \- shell gráfica do Perspicio OS
+.SH SINOPSE
+.B perspicio-shell
+[\fB\-\-toggle\fR \fIpainel\fR | \fB\-\-help\fR | \fB\-\-version\fR]
+.br
+.B perspicio-shell-session
+.SH DESCRIÇÃO
+.B perspicio-shell
+mostra a barra superior, a dock e o lançador de aplicativos sobre o KWin em Wayland. É iniciada pela sessão
+"Perspicio Shell" da tela de login, por meio de
+.BR perspicio-shell-session ,
+e não deve ser aberta dentro do Plasma.
+.SH OPÇÕES
+.TP
+.BI \-\-toggle " painel"
+Abre ou fecha um painel da shell em execução: launcher, network, sound, brightness, notifications, calendar
+ou power.
+.TP
+.BR \-h ", " \-\-help
+Mostra a ajuda.
+.TP
+.BR \-v ", " \-\-version
+Mostra a versão.
+.SH ARQUIVOS
+.TP
+.I ~/.config/Perspicio/Shell.conf
+Aplicativos fixados e preferências.
+.SH VEJA TAMBÉM
+.BR kwin_wayland (1),
+.BR systemctl (1)

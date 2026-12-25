@@ -1,0 +1,130 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Perspicio OS
+#
+# Sessão "Perspicio Shell", iniciada pela tela de login (SDDM). Prepara o ambiente como o
+# startplasma-wayland faz e entrega o resto ao systemd do usuário: KWin, shell e serviços sobem como
+# unidades, com reinício automático e registro no journal. Termina quando a sessão termina.
+#
+# Não grava nada na configuração do usuário nem na do Plasma.
+
+set -u
+
+UNIT=perspicio-shell-session.target
+NAME=perspicio-shell-session
+
+die() { echo "$NAME: $1" >&2; exit 1; }
+
+[ "$(id -u)" -ne 0 ] || die "não deve ser aberta como administrador (root)"
+[ -n "${XDG_RUNTIME_DIR:-}" ] || die "XDG_RUNTIME_DIR não está definido (login sem systemd-logind?)"
+[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] || die "não há um barramento D-Bus de usuário (instale dbus-user-session)"
+systemctl --user show-environment >/dev/null 2>&1 || die "o systemd do usuário não responde"
+if systemctl --user -q is-active graphical-session.target; then
+    die "já existe uma sessão gráfica aberta para este usuário"
+fi
+
+config=${XDG_CONFIG_HOME:-$HOME/.config}
+before=$(systemctl --user show-environment)    # para devolver tudo como estava ao sair
+
+# ---------- Idioma e formatos escolhidos nas configurações do KDE ----------
+# Só linhas CHAVE=valor dos grupos certos, e só com caracteres válidos num nome de idioma
+locale_settings() {
+    [ -r "$config/plasma-localerc" ] || return 0
+    awk -F= '
+        /^\[/ { group = $0; next }
+        group == "[Formats]" && $1 ~ /^(LANG|LC_[A-Z]+)$/ && $2 ~ /^[A-Za-z0-9_.@-]+$/ { print $1 "=" $2 }
+        group == "[Translations]" && $1 == "LANGUAGE" && $2 ~ /^[A-Za-z0-9_.@:-]+$/ { print $1 "=" $2 }
+    ' "$config/plasma-localerc"
+}
+for item in $(locale_settings); do
+    # shellcheck disable=SC2163  # exporta NOME=valor
+    export "$item"
+done
+
+# ---------- Teclado do sistema, como padrão ----------
+if [ -z "${XKB_DEFAULT_LAYOUT:-}" ] && [ -r /etc/default/keyboard ]; then
+    keyboard() { sed -n "s/^$1=\"\{0,1\}\([A-Za-z0-9_,:()-]*\)\"\{0,1\}\$/\1/p" /etc/default/keyboard | head -n 1; }
+    layout=$(keyboard XKBLAYOUT)
+    if [ -n "$layout" ]; then
+        XKB_DEFAULT_LAYOUT=$layout
+        XKB_DEFAULT_MODEL=$(keyboard XKBMODEL)
+        XKB_DEFAULT_VARIANT=$(keyboard XKBVARIANT)
+        XKB_DEFAULT_OPTIONS=$(keyboard XKBOPTIONS)
+        export XKB_DEFAULT_LAYOUT XKB_DEFAULT_MODEL XKB_DEFAULT_VARIANT XKB_DEFAULT_OPTIONS
+    fi
+fi
+
+# ---------- Ambiente ----------
+export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP=KDE          # temas, portais e aplicativos do KDE se integram por aqui
+export XDG_MENU_PREFIX=plasma-
+export KDE_FULL_SESSION=true
+export KDE_SESSION_VERSION=6
+KDE_SESSION_UID=$(id -u)
+export KDE_SESSION_UID
+export KDE_APPLICATIONS_AS_SCOPE=1      # cada aplicativo no próprio escopo do systemd
+export QT_AUTO_SCREEN_SCALE_FACTOR=0    # quem cuida da escala é o KWin
+XDG_CONFIG_DIRS=${XDG_CONFIG_DIRS:-/etc/xdg}
+XDG_DATA_DIRS=${XDG_DATA_DIRS:-/usr/local/share:/usr/share}
+
+# Aplicativos Flatpak, caso o login não tenha incluído as pastas deles
+for folder in "${XDG_DATA_HOME:-$HOME/.local/share}/flatpak/exports/share" /var/lib/flatpak/exports/share; do
+    case ":$XDG_DATA_DIRS:" in
+        *":$folder:"* | *":$folder/:"*) ;;
+        *) if command -v flatpak >/dev/null 2>&1; then XDG_DATA_DIRS="$folder:$XDG_DATA_DIRS"; fi ;;
+    esac
+done
+export XDG_CONFIG_DIRS XDG_DATA_DIRS
+
+# Mesmos arquivos lidos pelo startplasma, os do sistema antes dos do usuário. É por eles que o
+# Perspicio Defaults e o Perspicio Branding aplicam os padrões do sistema.
+set +u
+for script in /etc/xdg/plasma-workspace/env/*.sh "$config"/plasma-workspace/env/*.sh; do
+    # shellcheck disable=SC1090
+    [ ! -r "$script" ] || . "$script" >/dev/null
+done
+set -u
+
+# Tema: o que o Plasma já preparou para este usuário ou, se ele nunca abriu o Plasma, os padrões do
+# tema do sistema numa pasta temporária
+defaults="$config/kdedefaults"
+if [ ! -e "$defaults/kdeglobals" ]; then
+    defaults="$XDG_RUNTIME_DIR/perspicio-shell/defaults"
+    mkdir -p "$defaults"
+    rm -f "$defaults/kdeglobals" "$defaults/kwinrc" "$defaults/kcminputrc"
+    /usr/bin/perspicio-shell --prepare-theme "$defaults" || true
+fi
+export XDG_CONFIG_DIRS="$defaults:$XDG_CONFIG_DIRS"
+
+# ---------- Início ----------
+# Sobras de uma sessão anterior atrapalhariam o KWin (ele abriria dentro de outra tela)
+unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET XAUTHORITY
+systemctl --user unset-environment DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET XAUTHORITY
+
+variables=$(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' | grep -v -x -e SHLVL -e PWD -e OLDPWD -e _ -e SHELL)
+# shellcheck disable=SC2086  # uma palavra por variável
+dbus-update-activation-environment --systemd $variables || die "não foi possível preparar o ambiente"
+
+finish() {
+    systemctl --user stop "$UNIT" graphical-session.target
+    # shellcheck disable=SC2086
+    systemctl --user unset-environment $variables WAYLAND_DISPLAY DISPLAY XAUTHORITY 2>/dev/null
+    printf '%s\n' "$before" | while IFS= read -r line; do
+        case $line in
+            *=\$\'*) ;;    # valores com aspas especiais não são repostos
+            *=*) systemctl --user set-environment "$line" 2>/dev/null ;;
+        esac
+    done
+    rm -rf "$XDG_RUNTIME_DIR/perspicio-shell"
+}
+trap finish EXIT
+trap 'exit 0' TERM HUP INT
+
+systemctl --user reset-failed
+systemctl --user daemon-reload    # refaz a lista de aplicativos de início automático
+systemctl --user start "$UNIT" || die "a sessão não pôde ser iniciada (veja: journalctl --user -b)"
+# Se a shell não abriu, volta para a tela de login em vez de deixar uma tela vazia. Uma falha
+# posterior não encerra nada: o systemd reinicia a shell e os aplicativos continuam abertos.
+systemctl --user -q is-active perspicio-shell.service || die "a shell não abriu (veja: journalctl --user -b -u perspicio-shell)"
+# Espera até a sessão acabar: a pessoa sai, ou o KWin termina
+systemctl --user --wait start "$UNIT"

@@ -1,0 +1,11 @@
+[Desktop Entry]
+# O nome deste arquivo começa com "session-" de propósito: sem uma escolha anterior, o SDDM usa a
+# primeira sessão em ordem alfabética, e plasma.desktop precisa continuar sendo ela.
+Type=Application
+Name=Perspicio Shell
+Name[pt_BR]=Perspicio Shell
+Comment=Perspicio OS desktop with top bar and dock
+Comment[pt_BR]=Área de trabalho do Perspicio OS com barra superior e dock
+Exec=/usr/bin/perspicio-shell-session
+TryExec=/usr/bin/perspicio-shell-session
+DesktopNames=KDE

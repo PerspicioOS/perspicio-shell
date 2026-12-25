@@ -1,0 +1,13 @@
+[Unit]
+Description=Perspicio Shell session
+Documentation=https://github.com/PerspicioOS/perspicio-shell
+# KWin, serviço de energia, agente de senhas e kded6 são os do KDE, já instalados e sem alteração.
+# O plasmashell, o ksmserver e o restante do Plasma não são iniciados.
+BindsTo=graphical-session.target plasma-kwin_wayland.service
+# "Wants" e não "Requires": reiniciar a shell não pode fechar os aplicativos abertos
+Wants=graphical-session-pre.target perspicio-shell.service plasma-kded6.service plasma-powerdevil.service
+Wants=plasma-polkit-agent.service plasma-kwallet-pam.service xdg-desktop-autostart.target
+After=graphical-session-pre.target plasma-kwin_wayland.service perspicio-shell.service
+Before=graphical-session.target xdg-desktop-autostart.target
+# Nunca junto com o Plasma
+Conflicts=plasma-workspace.target

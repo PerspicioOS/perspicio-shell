@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Perspicio Shell
+Name[pt_BR]=Perspicio Shell
+Comment=Top bar, dock and launcher of Perspicio OS
+Comment[pt_BR]=Barra superior, dock e lançador do Perspicio OS
+# Caminho absoluto de propósito: o KWin só entrega a lista de janelas (interface restrita) ao programa
+# cujo Exec= aponta exatamente para o executável que a pede.
+Exec=/usr/bin/perspicio-shell
+Icon=perspicio-os
+NoDisplay=true
+Terminal=false
+StartupNotify=false
+Categories=System;Core;
+X-KDE-Wayland-Interfaces=org_kde_plasma_window_management

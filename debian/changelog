@@ -1,0 +1,15 @@
+perspicio-shell (0.1.1) unstable; urgency=medium
+
+  * Barra superior: os botões voltam a responder ao clique, e o segundo
+    clique fecha o painel.
+  * Dock: só ícones, nome na dica e bolinha branca nos aplicativos abertos.
+  * Dicas da dock sempre logo acima do ícone.
+
+ -- Perspicio OS <contato@perspicio.invalid>  Fri, 25 Dec 2026 17:00:00 -0300
+
+perspicio-shell (0.1.0) unstable; urgency=medium
+
+  * Primeira versão da Perspicio Shell: barra superior, dock, lançador,
+    indicadores do sistema, notificações, bandeja e sessão própria no SDDM.
+
+ -- Perspicio OS <contato@perspicio.invalid>  Fri, 25 Dec 2026 10:00:00 -0300
