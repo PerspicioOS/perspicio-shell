@@ -8,8 +8,10 @@
 #include <QUrl>
 #include <QtQml/qqmlregistration.h>
 
-// Papel de parede atual: o que o usuário escolheu no Plasma ou, sem escolha, o do tema do Perspicio OS.
-// Só leitura; nada é gravado nas configurações do Plasma.
+class QQmlEngine;
+class QJSEngine;
+
+// Papel de parede próprio da shell, com fallback à escolha do Plasma e ao tema do sistema.
 class Wallpaper : public QObject
 {
     Q_OBJECT
@@ -18,7 +20,10 @@ class Wallpaper : public QObject
     Q_PROPERTY(QString source READ source NOTIFY changed)
 
 public:
-    explicit Wallpaper(QObject *parent = nullptr);
+    explicit Wallpaper(QObject *parent);
+    static Wallpaper *instance();
+    static Wallpaper *create(QQmlEngine *, QJSEngine *);
+    bool setSource(const QString &path);
 
     QString source() const { return m_source; }
     // Arquivo de imagem para uma tela desse tamanho. "source" pode ser um arquivo ou um pacote de

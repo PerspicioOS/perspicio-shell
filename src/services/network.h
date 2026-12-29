@@ -11,6 +11,7 @@
 
 struct WifiNetwork {
     QString ssid;
+    QByteArray rawSsid;
     int strength = 0;
     bool secured = false;
     bool supported = true;     // falso: redes corporativas (802.1X) e WEP, configuradas em outro lugar
@@ -19,7 +20,7 @@ struct WifiNetwork {
     bool connecting = false;
     bool operator==(const WifiNetwork &o) const
     {
-        return ssid == o.ssid && strength == o.strength && secured == o.secured && supported == o.supported
+        return ssid == o.ssid && rawSsid == o.rawSsid && strength == o.strength && secured == o.secured && supported == o.supported
             && known == o.known && active == o.active && connecting == o.connecting;
     }
 };
@@ -34,6 +35,7 @@ public:
     using QAbstractListModel::QAbstractListModel;
     void setNetworks(const QList<WifiNetwork> &networks);
     int count() const { return m_networks.size(); }
+    WifiNetwork find(const QString &ssid) const { for (const auto &n : m_networks) if (n.ssid == ssid) return n; return {}; }
     int rowCount(const QModelIndex &parent = {}) const override { return parent.isValid() ? 0 : m_networks.size(); }
     QVariant data(const QModelIndex &index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
@@ -94,6 +96,13 @@ private:
     void update();
     void setError(const QString &error);
     void follow(const QString &activePath, const QString &createdConnection);
+    void checkAttempt();
+    void invalidateAttempt();
+    QTimer m_attemptTimeout;
+    quint64 m_generation = 0;
+    QString m_activePath;
+    QString m_createdPath;
+    QMetaObject::Connection m_stateConnection;
 
     WifiModel m_networks;
     QTimer m_update;

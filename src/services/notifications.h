@@ -34,6 +34,7 @@ signals:
 
 struct Notification {
     uint id = 0;
+    QString owner;             // nome único do remetente no D-Bus; vazio para avisos internos
     QString appName;
     QString icon;              // nome no tema, caminho ou "@aviso/<id>" para uma imagem enviada
     QString summary;
@@ -83,7 +84,8 @@ public:
     Q_INVOKABLE void hold(uint id, bool held);
 
     uint notify(const QString &appName, uint replaces, const QString &appIcon, const QString &summary, const QString &body,
-                const QStringList &actions = {}, const QVariantMap &hints = {}, int timeout = -1);
+                const QStringList &actions = {}, const QVariantMap &hints = {}, int timeout = -1, const QString &owner = {});
+    bool closeFromApp(uint id, const QString &owner);
     void close(uint id, CloseReason reason);
 
 signals:
@@ -96,6 +98,8 @@ private:
     int indexOf(uint id) const;
     void expire(uint id);
     void armTimer(uint id, int timeout);
+    void stopTimer(uint id);
+    void sendToOwner(const QString &owner, const QString &signal, const QVariantList &arguments);
 
     QList<Notification> m_items;                 // mais recente primeiro
     QHash<uint, QImage> m_images;

@@ -33,6 +33,20 @@ static QString programName(const KService::Ptr &service)
     return parts.isEmpty() ? QString() : QFileInfo(parts.constFirst()).fileName();
 }
 
+static qsizetype stringCost(const QString &str)
+{
+    return 32 + str.size() * qsizetype(sizeof(QChar));
+}
+
+static qsizetype appCost(const AppInfo &app)
+{
+    qsizetype bytes = 128 + stringCost(app.id) + stringCost(app.name) + stringCost(app.generic)
+        + stringCost(app.icon) + stringCost(app.command);
+    for (const auto &keyword : app.keywords)
+        bytes += stringCost(keyword) + sizeof(QString);
+    return bytes;
+}
+
 static AppInfo infoFor(const KService::Ptr &service)
 {
     return {serviceId(service), service->name(), service->genericName(), service->icon(),
@@ -44,6 +58,9 @@ AppCatalog::AppCatalog(QObject *parent)
 {
     connect(KSycoca::self(), &KSycoca::databaseChanged, this, [this] {
         m_resolved.clear();
+        m_info.clear();
+        m_cachedApps = {};
+        m_catalogCached = false;
         emit changed();
     });
 }
@@ -56,6 +73,10 @@ AppCatalog *AppCatalog::instance()
 
 QList<AppInfo> AppCatalog::all() const
 {
+    // A chamada é feita apenas ao abrir/atualizar o lançador, não a cada tecla.
+    KSycoca::self()->ensureCacheValid();
+    if (m_catalogCached)
+        return m_cachedApps;
     // O KApplicationTrader já respeita NoDisplay, Hidden, TryExec e OnlyShowIn/NotShowIn
     const KService::List services = KApplicationTrader::query([](const KService::Ptr &service) {
         return !service->noDisplay() && !service->exec().isEmpty();
@@ -71,20 +92,42 @@ QList<AppInfo> AppCatalog::all() const
     std::stable_sort(apps.begin(), apps.end(), [&collator](const AppInfo &a, const AppInfo &b) {
         return collator.compare(a.name, b.name) < 0;
     });
+    qsizetype cost = 0;
+    for (const auto &app : std::as_const(apps)) {
+        cost += appCost(app);
+        if (cost > catalogBudget)
+            break;
+    }
+    if (cost <= catalogBudget) {
+        m_cachedApps = apps;
+        m_catalogCached = true;
+    }
     return apps;
 }
 
 AppInfo AppCatalog::find(const QString &id) const
 {
+    if (const AppInfo *cached = m_info.object(id))
+        return *cached;
     const KService::Ptr service = serviceFor(id);
-    return service ? infoFor(service) : AppInfo();
+    const AppInfo app = service ? infoFor(service) : AppInfo();
+    const qsizetype cost = appCost(app) + stringCost(id);
+    if (!id.isEmpty() && id.size() <= 4096 && cost <= m_info.maxCost())
+        m_info.insert(id, new AppInfo(app), cost);
+    return app;
 }
 
 QString AppCatalog::resolve(const QString &windowAppId, const QString &resourceName) const
 {
-    const QString cacheKey = windowAppId + u'\n' + resourceName;
-    if (const auto it = m_resolved.constFind(cacheKey); it != m_resolved.constEnd())
-        return *it;
+    if (windowAppId.isEmpty() && resourceName.isEmpty())
+        return {};
+    // Prefixing length makes pairs unambiguous; never retain oversized keys.
+    const bool cacheable = windowAppId.size() <= 4096 && resourceName.size() <= 4096;
+    const QString cacheKey = cacheable ? QString::number(windowAppId.size()) + u':' + windowAppId + resourceName : QString();
+    if (cacheable) {
+        if (const QString *cached = m_resolved.object(cacheKey))
+            return *cached;
+    }
 
     QStringList names;
     for (QString name : {windowAppId, resourceName}) {
@@ -104,23 +147,28 @@ QString AppCatalog::resolve(const QString &windowAppId, const QString &resourceN
         if (found)
             break;
     }
-    // Sem um arquivo com esse nome (comum em aplicativos X11 e AppImages): StartupWMClass e,
-    // por último, o nome do programa
-    for (int step = 0; step < 2 && !found; ++step) {
-        for (const QString &name : std::as_const(names)) {
-            const KService::List list = KApplicationTrader::query([&](const KService::Ptr &service) {
-                const QString candidate = step == 0 ? service->property<QString>(u"StartupWMClass"_s)
-                                                    : programName(service);
-                return candidate.compare(name, Qt::CaseInsensitive) == 0;
-            });
-            if (!list.isEmpty()) {
-                found = list.constFirst();
-                break;
+    // Consulta uma só vez os serviços para os caminhos alternativos, mantendo
+    // a prioridade original: StartupWMClass, comando, nome e ordem do KService.
+    if (!found && !names.isEmpty()) {
+        const KService::List services = KApplicationTrader::query([](const KService::Ptr &) { return true; });
+        for (int step = 0; step < 2 && !found; ++step) {
+            for (const QString &name : std::as_const(names)) {
+                const auto it = std::find_if(services.cbegin(), services.cend(), [&](const KService::Ptr &service) {
+                    const QString candidate = step == 0 ? service->property<QString>(u"StartupWMClass"_s)
+                                                        : programName(service);
+                    return candidate.compare(name, Qt::CaseInsensitive) == 0;
+                });
+                if (it != services.cend()) {
+                    found = *it;
+                    break;
+                }
             }
         }
     }
     const QString id = found ? serviceId(found) : QString();
-    m_resolved.insert(cacheKey, id);
+    const qsizetype cost = 64 + stringCost(cacheKey) + stringCost(id);
+    if (cacheable && cost <= m_resolved.maxCost())
+        m_resolved.insert(cacheKey, new QString(id), cost);
     return id;
 }
 

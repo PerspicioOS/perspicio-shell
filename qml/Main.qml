@@ -29,4 +29,5 @@ QtObject {
 
     readonly property PanelLoader panel: PanelLoader {}
     readonly property NotificationPopups popups: NotificationPopups {}
+    readonly property OnScreenDisplay osd: OnScreenDisplay {}
 }

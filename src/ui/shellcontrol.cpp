@@ -4,6 +4,11 @@
 
 #include "apps/appcatalog.h"
 #include "services/notifications.h"
+#include "services/wallpaper.h"
+#include <QDesktopServices>
+#include <QDir>
+#include <QProcess>
+#include <QStandardPaths>
 
 #include <KGlobalAccel>
 #include <KWayland/Client/surface.h>
@@ -11,6 +16,8 @@
 
 #include <QAction>
 #include <QCoreApplication>
+#include <QGuiApplication>
+#include <QPalette>
 #include <QDBusConnection>
 #include <QQmlEngine>
 #include <QTimer>
@@ -21,6 +28,11 @@ using namespace Qt::StringLiterals;
 ShellControl::ShellControl(QObject *parent)
     : QObject(parent)
 {
+    const auto refreshIcons = [this] { ++m_iconRevision; emit iconsChanged(); };
+    // Queued: the provider/cache invalidation and catalog model changes must
+    // finish before any QML image requests are issued for this revision.
+    connect(AppCatalog::instance(), &AppCatalog::changed, this, refreshIcons, Qt::QueuedConnection);
+    connect(qGuiApp, &QGuiApplication::paletteChanged, this, refreshIcons, Qt::QueuedConnection);
     connect(AppCatalog::instance(), &AppCatalog::launchFailed, this, [](const QString &name, const QString &reason) {
         Notifications::instance()->notify(u"Perspicio Shell"_s, 0, u"dialog-error"_s,
                                           tr("Não foi possível abrir %1").arg(name), reason);
@@ -67,6 +79,30 @@ void ShellControl::registerShortcut()
 bool ShellControl::hasApp(const QString &id) const { return !AppCatalog::instance()->find(id).id.isEmpty(); }
 
 void ShellControl::launch(const QString &id) { AppCatalog::instance()->launch(id); }
+
+QString ShellControl::wallpaper() const { return Wallpaper::instance()->source(); }
+bool ShellControl::setWallpaper(const QString &path) { return Wallpaper::instance()->setSource(path); }
+
+void ShellControl::openSettings(const QString &page)
+{
+    const QString program = QStandardPaths::findExecutable(u"pconfig"_s);
+    if (program.isEmpty() || !QProcess::startDetached(program, {page}))
+        Notifications::instance()->notify(u"Perspicio Shell"_s, 0, u"dialog-error"_s,
+                                          tr("Não foi possível abrir as configurações"), tr("Verifique se o PConfig está instalado."));
+}
+
+void ShellControl::openDesktop()
+{
+    const QString desktop = QStandardPaths::writableLocation(QStandardPaths::DesktopLocation);
+    if (!desktop.isEmpty() && QDir().mkpath(desktop)) {
+        const QString fine = QStandardPaths::findExecutable(u"fine"_s);
+        if ((!fine.isEmpty() && QProcess::startDetached(fine, {desktop})) ||
+            QDesktopServices::openUrl(QUrl::fromLocalFile(desktop)))
+            return;
+    }
+    Notifications::instance()->notify(u"Perspicio Shell"_s, 0, u"dialog-error"_s,
+                                      tr("Não foi possível abrir a pasta da área de trabalho"), {});
+}
 
 void ShellControl::prepare(QObject *object, Qt::Edge edge)
 {

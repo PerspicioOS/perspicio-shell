@@ -93,11 +93,15 @@ private slots:
     {
         LauncherModel model;
         QSignalSpy spy(AppCatalog::instance(), &AppCatalog::changed);
+        QVERIFY(AppCatalog::instance()->find(u"novo.desktop"_s).id.isEmpty());
+        QVERIFY(AppCatalog::instance()->resolve(u"novo"_s).isEmpty());
         QTest::qWait(2000);    // o KService não procura mudanças duas vezes no mesmo segundo e meio
         writeEntry(qEnvironmentVariable("XDG_DATA_HOME") + "/applications"_L1, u"novo.desktop"_s, "Name=Novo\nExec=novo\n");
         KSycoca::self()->ensureCacheValid();    // na sessão, quem dispara isto é o kded6
         QTRY_VERIFY(spy.count() > 0);
         QTRY_COMPARE(model.count(), 5);
+        QCOMPARE(AppCatalog::instance()->find(u"novo.desktop"_s).name, u"Novo"_s);
+        QCOMPARE(AppCatalog::instance()->resolve(u"novo"_s), u"novo.desktop"_s);
     }
 
     void launchFailureIsReported()

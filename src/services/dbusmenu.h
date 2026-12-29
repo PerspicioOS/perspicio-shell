@@ -4,6 +4,7 @@
 
 #include <QDBusArgument>
 #include <QObject>
+#include <QSet>
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 
@@ -39,4 +40,6 @@ private:
     void event(int id, const QString &name);
     QString m_service;
     QString m_path;
+    quint64 m_generation = 0;
+    QSet<int> m_enabled;
 };

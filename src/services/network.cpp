@@ -14,6 +14,8 @@
 #include <NetworkManagerQt/WirelessSetting>
 
 #include <QUuid>
+#include <pwd.h>
+#include <unistd.h>
 
 using namespace NetworkManager;
 using namespace Qt::StringLiterals;
@@ -55,19 +57,48 @@ QHash<int, QByteArray> WifiModel::roleNames() const
 
 // ---------- Conexões salvas ----------
 
-static QHash<QString, Connection::Ptr> savedNetworks()
+static bool secured(const AccessPoint::Ptr &ap)
 {
-    QHash<QString, Connection::Ptr> saved;
-    const Connection::List list = listConnections();
-    for (const Connection::Ptr &connection : list) {
-        const ConnectionSettings::Ptr settings = connection->settings();
-        if (settings->connectionType() != ConnectionSettings::Wireless)
+    return ap->capabilities().testFlag(AccessPoint::Privacy) || ap->wpaFlags() || ap->rsnFlags();
+}
+
+static Connection::Ptr savedNetwork(const AccessPoint::Ptr &ap, const Connection::List &list)
+{
+    // Compare bytes, not the display name (distinct SSIDs can decode to the
+    // same string). Never reuse a secured profile for an open access point.
+    const auto flags = ap->wpaFlags() | ap->rsnFlags();
+    for (const auto &connection : list) {
+        const auto settings = connection->settings();
+        if (!settings || settings->connectionType() != ConnectionSettings::Wireless)
             continue;
         const auto wifi = settings->setting(Setting::Wireless).staticCast<WirelessSetting>();
-        if (wifi->mode() == WirelessSetting::Infrastructure)
-            saved.insert(QString::fromUtf8(wifi->ssid()), connection);
+        if (!wifi || wifi->mode() != WirelessSetting::Infrastructure || wifi->ssid() != ap->rawSsid())
+            continue;
+        if (!wifi->bssid().isEmpty()) {
+            QByteArray address = ap->hardwareAddress().toLatin1();
+            address.replace(":", "");
+            if (wifi->bssid() != QByteArray::fromHex(address) && wifi->bssid().toLower() != ap->hardwareAddress().toLatin1().toLower())
+                continue;
+        }
+        const auto security = settings->setting(Setting::WirelessSecurity).staticCast<WirelessSecuritySetting>();
+        if (wifi->security().isEmpty() && (!security || security->isNull())) {
+            if (!secured(ap))
+                return connection;
+            continue;
+        }
+        if (!security || security->isNull() || !secured(ap))
+            continue;
+        using K = WirelessSecuritySetting;
+        const auto key = security->keyMgmt();
+        if ((key == K::WpaPsk && flags.testFlag(AccessPoint::KeyMgmtPsk))
+            || (key == K::SAE && flags.testFlag(AccessPoint::KeyMgmtSAE))
+            || (key == K::WpaEap && flags.testFlag(AccessPoint::KeyMgmt8021x))
+            || (key == K::WpaEapSuiteB192 && flags.testFlag(AccessPoint::KeyMgmtEapSuiteB192))
+            || (key == K::OWE && (flags.testFlag(AccessPoint::KeyMgmtOWE) || flags.testFlag(AccessPoint::KeyMgmtOWETM)))
+            || ((key == K::Wep || key == K::Ieee8021x) && !flags && ap->capabilities().testFlag(AccessPoint::Privacy)))
+            return connection;
     }
-    return saved;
+    return {};
 }
 
 // ---------- Rede ----------
@@ -78,6 +109,13 @@ Network::Network(QObject *parent)
     m_update.setSingleShot(true);
     m_update.setInterval(50);    // o NetworkManager manda vários avisos seguidos
     connect(&m_update, &QTimer::timeout, this, &Network::update);
+    m_attemptTimeout.setSingleShot(true);
+    m_attemptTimeout.setInterval(45000);
+    connect(&m_attemptTimeout, &QTimer::timeout, this, [this] {
+        invalidateAttempt();
+        setError(tr("A conexão não foi confirmada a tempo."));
+        schedule();
+    });
 
     const auto refresh = [this] { schedule(); };
     const Notifier *n = notifier();
@@ -91,7 +129,7 @@ Network::Network(QObject *parent)
     connect(n, &Notifier::connectivityChanged, this, refresh);
     connect(n, &Notifier::statusChanged, this, refresh);
     connect(n, &Notifier::serviceAppeared, this, refresh);
-    connect(n, &Notifier::serviceDisappeared, this, refresh);
+    connect(n, &Notifier::serviceDisappeared, this, [this] { invalidateAttempt(); schedule(); });
     connect(settingsNotifier(), &SettingsNotifier::connectionAdded, this, refresh);
     connect(settingsNotifier(), &SettingsNotifier::connectionRemoved, this, refresh);
     update();
@@ -106,8 +144,10 @@ void Network::update()
             wifi = device.objectCast<WirelessDevice>();
     }
     if (wifi != m_wifi) {
-        if (m_wifi)
+        if (m_wifi) {
+            invalidateAttempt();
             m_wifi->disconnect(this);
+        }
         m_wifi = wifi;
         if (m_wifi) {
             const auto refresh = [this] { schedule(); };
@@ -122,7 +162,7 @@ void Network::update()
     m_connecting = false;
     m_name.clear();
     m_strength = -1;
-    QString activeSsid, connectingSsid;
+    QByteArray activeSsid, connectingSsid;
     const ActiveConnection::List active = activeConnections();
     for (const ActiveConnection::Ptr &connection : active) {
         const auto type = connection->type();
@@ -137,7 +177,9 @@ void Network::update()
                 m_name = connection->id();
         } else if (type == ConnectionSettings::Wireless && (up || starting) && connection->connection()) {
             const auto setting = connection->connection()->settings()->setting(Setting::Wireless).staticCast<WirelessSetting>();
-            const QString ssid = QString::fromUtf8(setting->ssid());
+            if (!setting)
+                continue;
+            const QByteArray ssid = setting->ssid();
             m_connecting = m_connecting || starting;
             (up ? activeSsid : connectingSsid) = ssid;
         }
@@ -145,7 +187,7 @@ void Network::update()
 
     QList<WifiNetwork> list;
     if (m_wifi && isWirelessEnabled()) {
-        const QHash<QString, Connection::Ptr> saved = savedNetworks();
+        const auto saved = listConnections();
         const WirelessNetwork::List found = m_wifi->networks();
         for (const WirelessNetwork::Ptr &network : found) {
             const AccessPoint::Ptr ap = network->referenceAccessPoint();
@@ -154,12 +196,13 @@ void Network::update()
             connect(network.data(), &WirelessNetwork::signalStrengthChanged, this, &Network::schedule, Qt::UniqueConnection);
             WifiNetwork item;
             item.ssid = network->ssid();
+            item.rawSsid = ap->rawSsid();
             item.strength = network->signalStrength();
-            item.secured = ap->capabilities().testFlag(AccessPoint::Privacy) || ap->wpaFlags() || ap->rsnFlags();
-            item.known = saved.contains(item.ssid);
+            item.secured = secured(ap);
+            item.known = !savedNetwork(ap, saved).isNull();
             item.supported = item.known || !item.secured || !keyManagement(ap->wpaFlags(), ap->rsnFlags()).isEmpty();
-            item.active = item.ssid == activeSsid;
-            item.connecting = item.ssid == connectingSsid;
+            item.active = item.rawSsid == activeSsid;
+            item.connecting = item.rawSsid == connectingSsid;
             if (item.active)
                 m_strength = item.strength;
             list.append(item);
@@ -175,11 +218,12 @@ void Network::update()
     if (!activeSsid.isEmpty()) {
         m_strength = qMax(m_strength, 0);
         if (!m_wired)
-            m_name = activeSsid;
+            m_name = QString::fromUtf8(activeSsid);
     } else if (m_name.isEmpty()) {
-        m_name = connectingSsid;
+        m_name = QString::fromUtf8(connectingSsid);
     }
     m_networks.setNetworks(list);
+    checkAttempt();
     emit changed();
 }
 
@@ -189,6 +233,8 @@ bool Network::wirelessBlocked() const { return m_wifi && !isWirelessHardwareEnab
 
 void Network::setWirelessEnabled(bool enabled)
 {
+    if (!enabled)
+        invalidateAttempt();
     setError({});
     NetworkManager::setWirelessEnabled(enabled);
 }
@@ -259,17 +305,27 @@ void Network::connectTo(const QString &ssid, const QString &password)
         setError(tr("A rede saiu do alcance."));
         return;
     }
+    const WifiNetwork displayed = m_networks.find(ssid);
+    if (displayed.ssid.isEmpty() || displayed.rawSsid != ap->rawSsid() || displayed.secured != secured(ap)) {
+        setError(tr("A rede mudou. Atualize a lista antes de conectar."));
+        schedule();
+        return;
+    }
+    invalidateAttempt();
+    const auto generation = m_generation;
     setError({});
     const auto failed = [this](const QDBusError &error) {
         qWarning("NetworkManager: %s", qPrintable(error.name()));
         setError(tr("Não foi possível conectar."));
     };
 
-    if (const Connection::Ptr saved = savedNetworks().value(ssid)) {
+    if (const Connection::Ptr saved = savedNetwork(ap, listConnections())) {
         auto *watcher = new QDBusPendingCallWatcher(activateConnection(saved->path(), m_wifi->uni(), ap->uni()), this);
-        connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher, failed] {
+        connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher, failed, generation] {
             const QDBusPendingReply<QDBusObjectPath> reply = *watcher;
             watcher->deleteLater();
+            if (generation != m_generation)
+                return;
             if (reply.isError())
                 failed(reply.error());
             else
@@ -278,18 +334,29 @@ void Network::connectTo(const QString &ssid, const QString &password)
         return;
     }
 
+    const QString securityKey = keyManagement(ap->wpaFlags(), ap->rsnFlags());
+    if (secured(ap) && (securityKey.isEmpty() || !passwordIsValid(password))) {
+        setError(tr("A rede exige uma configuração de segurança ou senha válida."));
+        return;
+    }
     ConnectionSettings settings(ConnectionSettings::Wireless);
     settings.setId(ssid);
     settings.setUuid(QUuid::createUuid().toString(QUuid::WithoutBraces));
     settings.setAutoconnect(true);
     // Quem não pode criar redes para o computador todo cria uma só sua, sem senha de administrador
-    if (permissions().value(u"org.freedesktop.NetworkManager.settings.modify.system"_s) != "yes"_L1)
-        settings.addToPermissions(qEnvironmentVariable("USER"), {});
+    if (permissions().value(u"org.freedesktop.NetworkManager.settings.modify.system"_s) != "yes"_L1) {
+        const auto *user = ::getpwuid(::geteuid());
+        if (!user || !user->pw_name || !*user->pw_name) {
+            setError(tr("Não foi possível identificar o usuário da conexão."));
+            return;
+        }
+        settings.addToPermissions(QString::fromLocal8Bit(user->pw_name), {});
+    }
     const auto wifi = settings.setting(Setting::Wireless).staticCast<WirelessSetting>();
     wifi->setInitialized(true);
     wifi->setSsid(ap->rawSsid());
     wifi->setMode(WirelessSetting::Infrastructure);
-    if (const QString key = keyManagement(ap->wpaFlags(), ap->rsnFlags()); !key.isEmpty()) {
+    if (const QString key = securityKey; !key.isEmpty()) {
         const auto security = settings.setting(Setting::WirelessSecurity).staticCast<WirelessSecuritySetting>();
         security->setInitialized(true);
         security->setKeyMgmt(key == "sae"_L1 ? WirelessSecuritySetting::SAE : WirelessSecuritySetting::WpaPsk);
@@ -298,9 +365,11 @@ void Network::connectTo(const QString &ssid, const QString &password)
         wifi->setSecurity(u"802-11-wireless-security"_s);
     }
     auto *watcher = new QDBusPendingCallWatcher(addAndActivateConnection(settings.toMap(), m_wifi->uni(), ap->uni()), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher, failed] {
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher, failed, generation] {
         const QDBusPendingReply<QDBusObjectPath, QDBusObjectPath> reply = *watcher;
         watcher->deleteLater();
+        if (generation != m_generation)
+            return;
         if (reply.isError())
             failed(reply.error());
         else
@@ -308,34 +377,53 @@ void Network::connectTo(const QString &ssid, const QString &password)
     });
 }
 
+void Network::invalidateAttempt()
+{
+    ++m_generation;
+    QObject::disconnect(m_stateConnection);
+    m_attempt.reset();
+    m_activePath.clear();
+    m_createdPath.clear();
+    m_attemptTimeout.stop();
+}
+
 void Network::follow(const QString &activePath, const QString &createdConnection)
 {
-    if (m_attempt)
-        m_attempt->disconnect(this);
-    m_attempt = findActiveConnection(activePath);
-    if (!m_attempt)
-        return;
-    const auto check = [this, createdConnection](ActiveConnection::State state) {
-        if (state == ActiveConnection::Activated) {
-            m_attempt->disconnect(this);
-            m_attempt.reset();
-            emit connected();
-        } else if (state == ActiveConnection::Deactivated) {
-            m_attempt->disconnect(this);
-            m_attempt.reset();
-            setError(tr("Não foi possível conectar. Confira a senha e tente de novo."));
-            // Uma rede nova que não funcionou não fica salva com a senha errada
-            if (const Connection::Ptr created = createdConnection.isEmpty() ? Connection::Ptr() : findConnection(createdConnection))
-                created->remove();
-        }
-        schedule();
-    };
-    connect(m_attempt.data(), &ActiveConnection::stateChanged, this, check);
+    m_activePath = activePath;
+    m_createdPath = createdConnection;
+    m_attemptTimeout.start();
+    checkAttempt();
     schedule();
+}
+
+void Network::checkAttempt()
+{
+    if (m_activePath.isEmpty())
+        return;
+    if (!m_attempt) {
+        m_attempt = findActiveConnection(m_activePath);
+        if (!m_attempt)
+            return; // activeConnectionsChanged will retry, with a finite timeout
+        m_stateConnection = connect(m_attempt.data(), &ActiveConnection::stateChanged, this,
+                                    [this] { checkAttempt(); schedule(); });
+    }
+    const auto state = m_attempt->state();
+    if (state == ActiveConnection::Activated) {
+        invalidateAttempt();
+        emit connected();
+    } else if (state == ActiveConnection::Deactivated) {
+        const QString createdPath = m_createdPath;
+        invalidateAttempt();
+        setError(tr("Não foi possível conectar. Confira a senha e tente de novo."));
+        // Only remove a profile created by this still-current attempt.
+        if (const auto created = createdPath.isEmpty() ? Connection::Ptr() : findConnection(createdPath))
+            created->remove();
+    }
 }
 
 void Network::disconnectWifi()
 {
+    invalidateAttempt();
     if (m_wifi)
         m_wifi->disconnectInterface();
 }

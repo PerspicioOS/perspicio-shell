@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Perspicio OS
 #pragma once
 
-#include <QHash>
+#include <QCache>
 #include <QObject>
 
 struct AppInfo {
@@ -39,5 +39,11 @@ signals:
     void launchFailed(const QString &name, const QString &reason);
 
 private:
-    mutable QHash<QString, QString> m_resolved;
+    // Estimates include strings and container overhead; oversized results are
+    // still returned fully, but never retained by these caches.
+    static constexpr int catalogBudget = 1024 * 1024;
+    mutable bool m_catalogCached = false;
+    mutable QList<AppInfo> m_cachedApps;
+    mutable QCache<QString, AppInfo> m_info{256 * 1024};
+    mutable QCache<QString, QString> m_resolved{128 * 1024};
 };

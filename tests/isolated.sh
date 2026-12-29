@@ -11,5 +11,11 @@ export XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share" XDG_CA
 export XDG_CONFIG_DIRS="$root/system/xdg" XDG_DATA_DIRS="$root/system/share:/usr/share"
 export TEST_SYSTEM_DATA="$root/system/share"
 export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software LC_ALL=C.UTF-8 XDG_CURRENT_DESKTOP=KDE
+if [ "$1" = local ]; then
+    export DBUS_SESSION_BUS_ADDRESS="unix:path=$root/no-session-bus" DBUS_SYSTEM_BUS_ADDRESS="unix:path=$root/no-system-bus"
+    shift
+    "$@"
+    exit $?
+fi
 # shellcheck disable=SC2016
 "$1" -- sh -c 'DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" exec "$0"' "$2"

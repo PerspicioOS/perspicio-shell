@@ -1,3 +1,69 @@
+perspicio-shell (0.2.0~teste5+ui2) unstable; urgency=medium
+
+  * Tela bloqueada: acoes com icone e legenda no estilo do painel de energia.
+  * Autenticacao, execucao da sessao e capacidades nativas inalteradas.
+  * Tema SDDM opcional, distribuido separadamente sem ativacao automatica.
+
+ -- Perspicio OS <contato@perspicio.invalid>  Tue, 29 Dec 2026 00:00:00 -0300
+
+perspicio-shell (0.2.0~teste5+ui1) unstable; urgency=medium
+
+  * Revisao visual da tela de bloqueio: icones de olho e olho riscado.
+  * Remocao do botao de teclado virtual; layout de teclado preservado.
+  * Sem alteracoes no executavel, autenticacao ou sessao.
+
+ -- Perspicio OS <contato@perspicio.invalid>  Mon, 28 Dec 2026 13:20:00 -0300
+
+perspicio-shell (0.2.0~teste5) unstable; urgency=medium
+
+  * Etapa 5: interface de bloqueio nativa KScreenLocker com Perspicio UI.
+  * Selecao do tema exclusiva da sessao Perspicio; autenticacao PAM inalterada.
+
+ -- Perspicio OS <contato@perspicio.invalid>  Mon, 28 Dec 2026 12:00:00 -0300
+
+perspicio-shell (0.2.0~teste4) unstable; urgency=medium
+
+  * Etapa 4: painel de energia e sessao centralizado com acoes diretas.
+  * Botao de energia permanente e indicador de bateria condicional.
+
+ -- Perspicio OS <contato@perspicio.invalid>  Mon, 28 Dec 2026 10:12:23 -0300
+
+perspicio-shell (0.2.0~teste3) unstable; urgency=medium
+
+  * Etapa 3: lancador de aplicativos em tela cheia, responsivo e integrado a Perspicio UI.
+  * Mantem os caches, os atalhos e as protecoes das etapas anteriores.
+
+ -- Perspicio OS <contato@perspicio.invalid>  Mon, 28 Dec 2026 09:44:59 -0300
+
+perspicio-shell (0.2.0~teste2) unstable; urgency=medium
+
+  * Etapa 2: pesquisa incremental, caches limitados e menos trabalho na dock.
+  * Mantém a interface e proteções da etapa anterior.
+
+ -- Perspicio OS <contato@perspicio.invalid>  Mon, 28 Dec 2026 12:00:00 -0300
+
+perspicio-shell (0.2.0~teste1) unstable; urgency=medium
+
+  * Etapa 1: segurança de sessão, operações D-Bus, notificações, rede e bandeja.
+  * Mantém a interface e as dependências atuais; adiciona testes de regressão.
+
+ -- Perspicio OS <contato@perspicio.invalid>  Mon, 28 Dec 2026 10:00:00 -0300
+
+perspicio-shell (0.1.2~teste2) unstable; urgency=medium
+
+  * Restaura o comportamento da dock 0.1.1 para isolar uma regressao
+    de renderizacao durante a maximizacao. Mantem as demais melhorias.
+
+ -- Perspicio OS <contato@perspicio.invalid>  Sat, 26 Dec 2026 19:45:00 -0300
+
+perspicio-shell (0.1.2~teste1) unstable; urgency=medium
+
+  * Indicadores temporários de volume e brilho, menu da área de trabalho,
+    integração de papel de parede com o PConfig e estabilidade da dock.
+  * Protege os painéis durante alterações de monitores.
+
+ -- Perspicio OS <contato@perspicio.invalid>  Sat, 26 Dec 2026 19:00:00 -0300
+
 perspicio-shell (0.1.1) unstable; urgency=medium
 
   * Barra superior: os botões voltam a responder ao clique, e o segundo

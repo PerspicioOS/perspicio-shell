@@ -39,11 +39,14 @@ signals:
 
 private:
     void reload();
-    void filter();
+    void filter(bool reload = false);
+    void applyRows(const QList<int> &rows);
 
     AppCatalog *m_catalog;
     QList<AppInfo> m_apps;
     QList<Text::AppText> m_texts;
     QList<int> m_shown;
     QString m_query;
+    QStringList m_words;
+    bool m_filtered = false;
 };

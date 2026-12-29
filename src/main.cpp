@@ -7,6 +7,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlExtensionPlugin>
 #include <QQuickStyle>
+#include <QPixmapCache>
 #include <QQuickWindow>
 #include <QTextStream>
 
@@ -16,6 +17,7 @@
 #include <unistd.h>
 
 #include "services/notifications.h"
+#include "core/sessionenv.h"
 #include "ui/glyphprovider.h"
 #include "ui/iconprovider.h"
 #include "ui/shellcontrol.h"
@@ -36,6 +38,14 @@ static int commandLine(int argc, char *argv[])
     QCoreApplication core(argc, argv);
     core.setApplicationName(u"perspicio-shell"_s);
     core.setApplicationVersion(QStringLiteral(PERSPICIO_SHELL_VERSION));
+    const QStringList args = core.arguments();
+    if (args.value(1) == "--save-session-env"_L1 || args.value(1) == "--restore-session-env"_L1) {
+        if (::geteuid() == 0 || args.size() < 3)
+            return 1;
+        return (args.at(1) == "--save-session-env"_L1
+                ? SessionEnvironment::save(args.at(2), args.mid(3))
+                : args.size() == 3 && SessionEnvironment::restore(args.at(2))) ? 0 : 1;
+    }
     QCommandLineParser parser;
     parser.setApplicationDescription(u"Perspicio Shell - barra superior, dock e lançador do Perspicio OS.\n"
                                      "É iniciada pela sessão \"Perspicio Shell\" da tela de login."_s);
@@ -54,6 +64,8 @@ static int commandLine(int argc, char *argv[])
     } else if (parser.isSet(version)) {
         QTextStream(stdout) << "perspicio-shell " PERSPICIO_SHELL_VERSION "\n";
     } else if (parser.isSet(theme)) {
+        if (::geteuid() == 0)
+            return fail(u"não deve ser aberta como administrador (root)"_s);
         return ThemeDefaults::prepare(parser.value(theme)) ? 0 : 1;
     } else if (parser.isSet(toggle)) {
         QDBusMessage message = QDBusMessage::createMethodCall(u"org.perspicioos.Shell"_s, u"/Shell"_s,
@@ -97,14 +109,19 @@ int main(int argc, char *argv[])
     QGuiApplication::setDesktopFileName(u"org.perspicioos.shell"_s);
     QGuiApplication::setQuitOnLastWindowClosed(false);    // trocar de monitor não encerra a shell
     QQuickStyle::setStyle(u"Basic"_s);
+    QPixmapCache::setCacheLimit(2048); // KiB; also bounds Qt theme raster cache
     // A primeira resposta do KF6 sobre o desfoque é sempre "não": ela só prepara a pergunta ao KWin.
     // Feita já aqui, a WindowBlur da Perspicio UI recebe a resposta certa desde a primeira janela.
     KWindowEffects::isEffectAvailable(KWindowEffects::BlurBehind);
 
     ShellControl *control = ShellControl::instance();
-    if (QDBusConnection::sessionBus().interface()->isServiceRegistered(u"org.perspicioos.Shell"_s))
+    const auto bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected() || !bus.interface())
+        return fail(u"o barramento D-Bus da sessão não está disponível"_s);
+    if (bus.interface()->isServiceRegistered(u"org.perspicioos.Shell"_s))
         return fail(u"já existe uma Perspicio Shell nesta sessão"_s);
-    control->registerObject();
+    if (!control->registerObject())
+        return fail(u"não foi possível registrar /Shell no D-Bus"_s);
     if (!Notifications::instance()->registerService())
         qWarning("Outro programa já cuida das notificações desta sessão.");
 

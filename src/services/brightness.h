@@ -23,6 +23,7 @@ public:
     QString m_label;
     int m_value = 0;
     int m_max = 0;
+    quint64 request = 0;
 
 signals:
     void changed();
@@ -48,6 +49,7 @@ public:
 
 signals:
     void displaysChanged();
+    void levelChanged(int percent);
 
 private slots:
     void brightnessChanged(const QString &display, int value);
@@ -61,4 +63,5 @@ private:
 
     QList<BrightnessDisplay *> m_displays;
     bool m_kde = false;
+    quint64 m_generation = 0;
 };

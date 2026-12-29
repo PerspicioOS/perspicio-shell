@@ -58,6 +58,8 @@ signals:
 
 private:
     void refresh();
+    void refreshWindows();
+    void rebuild(const QList<WindowInfo> &windows);
     Entry pinnedEntry(const QString &id) const;
     void savePinned();
 
@@ -65,6 +67,7 @@ private:
     WindowSource *m_source;
     QStringList m_pinned;
     QList<Entry> m_entries;
+    QList<WindowInfo> m_previousWindows;
     QHash<quint64, quint64> m_lastUse;    // janela -> ordem de uso
     quint64 m_useCounter = 0;
 

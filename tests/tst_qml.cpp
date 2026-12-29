@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Perspicio OS
 #include "ui/glyphprovider.h"
+#include "ui/iconprovider.h"
+#include "apps/appcatalog.h"
+#include <QTemporaryDir>
+#include <QImage>
+#include <QSignalSpy>
 
 #include <QDirIterator>
 #include <QQmlComponent>
@@ -80,6 +85,46 @@ private slots:
         QVERIFY(pixels(u"apps/ffffff"_s) > 50);
         QVERIFY(pixels(u"battery-90/ffffff"_s) > pixels(u"battery-20/ffffff"_s));
         QCOMPARE(pixels(u"nao-existe/ffffff"_s), 0);
+    }
+
+    void osdReusesWindowAndExpires()
+    {
+        QQmlEngine engine;
+        engine.addImageProvider(u"glyph"_s, new GlyphProvider);
+        QQmlComponent component(&engine, QUrl(u"qrc:/qt/qml/PerspicioShell/qml/OnScreenDisplay.qml"_s));
+        const std::unique_ptr<QObject> osd(component.create());
+        QVERIFY2(osd, qPrintable(component.errorString()));
+        const auto show = [&osd](const QString &kind, int percent, bool muted) {
+            return QMetaObject::invokeMethod(osd.get(), "show",
+                Q_ARG(QVariant, kind), Q_ARG(QVariant, percent), Q_ARG(QVariant, muted));
+        };
+        QVERIFY(show(u"volume"_s, 45, false));
+        QObject *first = osd->property("window").value<QObject *>();
+        QVERIFY(first);
+        QVERIFY(first->property("visible").toBool());
+        QVERIFY(show(u"brightness"_s, 60, false));
+        QCOMPARE(osd->property("window").value<QObject *>(), first);
+        QCOMPARE(first->property("percent").toInt(), 60);
+        QTRY_VERIFY_WITH_TIMEOUT(!osd->property("window").value<QObject *>(), 3000);
+    }
+
+    void desktopMenuRespondsToMouse()
+    {
+        QQmlEngine engine;
+        QQmlComponent component(&engine, QUrl(u"qrc:/qt/qml/PerspicioShell/qml/Backdrop.qml"_s));
+        const std::unique_ptr<QObject> window(component.create());
+        QVERIFY2(window, qPrintable(component.errorString()));
+        auto *backdrop = qobject_cast<QQuickWindow *>(window.get());
+        QVERIFY(backdrop);
+        backdrop->setGeometry(0, 0, 800, 600);
+        backdrop->show();
+        QVERIFY(QTest::qWaitForWindowExposed(backdrop));
+        auto *menu = backdrop->findChild<QObject *>(u"desktopMenu"_s);
+        QVERIFY(menu);
+        QTest::mouseClick(backdrop, Qt::RightButton, {}, {300, 250});
+        QTRY_VERIFY(menu->property("visible").toBool());
+        QTest::mouseClick(backdrop, Qt::LeftButton, {}, {30, 30});
+        QTRY_VERIFY(!menu->property("visible").toBool());
     }
 
     // A barra de verdade, com cliques de mouse: cada botão abre o próprio painel e só ele
@@ -174,6 +219,29 @@ private slots:
         item->setProperty("active", false);
         QVERIFY(changed().isNull());
     }
+    void iconLoadsAndRefreshesInQml()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString path = directory.filePath(u"test icon.png"_s);
+        QImage image(26, 26, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        QVERIFY(image.save(path));
+        QQmlEngine engine;
+        engine.addImageProvider(u"appicon"_s, new IconProvider);
+        QQmlComponent component(&engine, QUrl(u"qrc:/qt/qml/PerspicioShell/qml/controls/AppIcon.qml"_s));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        std::unique_ptr<QObject> item(component.createWithInitialProperties({{u"name"_s, path}}));
+        QVERIFY2(item, qPrintable(component.errorString()));
+        QTRY_COMPARE(item->property("status").toInt(), 1); // Image.Ready
+        QVERIFY(!item->property("cache").toBool());
+        const QUrl before = item->property("source").toUrl();
+        QVERIFY(before.toString().contains(u"?generation="_s));
+        emit AppCatalog::instance()->changed();
+        QTRY_VERIFY(item->property("source").toUrl() != before);
+        QTRY_COMPARE(item->property("status").toInt(), 1);
+    }
+
 };
 
 QTEST_MAIN(TestQml)

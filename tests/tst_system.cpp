@@ -13,6 +13,8 @@
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDir>
+#include <QImage>
+#include <QTemporaryDir>
 #include <QSignalSpy>
 #include <QTest>
 #include <QUrl>
@@ -138,17 +140,22 @@ private slots:
         QVERIFY(bus.registerObject(u"/org/kde/ScreenBrightness/display1"_s, &internal, all));
         QVERIFY(bus.registerService(u"org.kde.ScreenBrightness"_s));
         Brightness brightness;
+        QSignalSpy level(&brightness, &Brightness::levelChanged);
         QTRY_COMPARE(brightness.displays().size(), 2);
         QCOMPARE(brightness.displays().at(0)->label(), u"Tela"_s);    // a integrada vem primeiro
         QCOMPARE(brightness.displays().at(0)->ratio(), 0.5);
         brightness.set(0, 0.25);
         QTRY_COMPARE(internal.value, 50);
+        QTRY_COMPARE(brightness.displays().at(0)->ratio(), 0.25);
         QCOMPARE(external.value, 100);
         brightness.set(0, 7);     // fora da faixa
         QTRY_COMPARE(internal.value, 200);
+        QTRY_COMPARE(brightness.displays().at(0)->ratio(), 1.0);
         brightness.set(9, 0.5);   // tela que não existe
         emit displays.BrightnessChanged(u"display1"_s, 20, {}, {});    // tecla do notebook
         QTRY_COMPARE(brightness.displays().at(0)->ratio(), 0.1);
+        QCOMPARE(level.count(), 3);  // dois ajustes locais e uma tecla externa
+        QCOMPARE(level.last().at(0).toInt(), 10);
         bus.unregisterService(u"org.kde.ScreenBrightness"_s);
     }
 
@@ -167,10 +174,22 @@ private slots:
         QVERIFY(!session.canReboot());
         session.suspend();
         QTRY_COMPARE(logind.suspended, 1);
+        QTRY_VERIFY(!session.pending());
+        QSignalSpy failed(&session, &Session::operationFailed);
         session.logout();
-        session.reboot();
+        QTRY_COMPARE(shutdown.calls, (QStringList{u"logout"_s}));
+        QTRY_VERIFY(!session.pending());
+        session.reboot(); // CanReboot=no: back end also enforces the capability.
+        QCOMPARE(failed.count(), 1);
         session.powerOff();
-        QTRY_COMPARE(shutdown.calls, (QStringList{u"logout"_s, u"reboot"_s, u"shutdown"_s}));
+        QTRY_COMPARE(shutdown.calls, (QStringList{u"logout"_s, u"shutdown"_s}));
+        QTRY_VERIFY(!session.pending());
+        bus.unregisterService(u"org.kde.Shutdown"_s);
+        session.logout();
+        QTRY_COMPARE(failed.count(), 2);
+        QTRY_VERIFY(!session.pending());
+        QDBusConnection::systemBus().unregisterService(u"org.freedesktop.login1"_s);
+        QTRY_VERIFY(!session.canSuspend() && !session.canPowerOff());
     }
 
     void wallpaper()
@@ -195,6 +214,26 @@ private slots:
         QCOMPARE(Wallpaper::fromPlasmaConfig(path), image);
         QCOMPARE(Wallpaper::fromPlasmaConfig(u"/nao/existe"_s), QString());
         QCOMPARE(Wallpaper::image(image, {10, 10}, true), QUrl::fromLocalFile(image));
+    }
+
+    void nativeWallpaper()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(u"imagem com espaço.png"_s);
+        QImage picture(16, 16, QImage::Format_RGB32);
+        picture.fill(Qt::blue);
+        QVERIFY(picture.save(path));
+        Wallpaper wallpaper(nullptr);
+        QSignalSpy changes(&wallpaper, &Wallpaper::changed);
+        QVERIFY(wallpaper.setSource(path));
+        QCOMPARE(wallpaper.source(), path);
+        QCOMPARE(changes.count(), 1);
+        QVERIFY(!wallpaper.setSource(dir.filePath(u"inexistente.png"_s)));
+        QVERIFY(!wallpaper.setSource(u"https://example.invalid/papel.png"_s));
+        QCOMPARE(wallpaper.source(), path);
+        Wallpaper next(nullptr);
+        QCOMPARE(next.source(), path);
     }
 
     void themeDefaultsForNewUsers()

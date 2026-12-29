@@ -34,6 +34,7 @@ public:
 signals:
     void changed();
     void outputsChanged();
+    void levelChanged(int percent, bool muted);
 
 private:
     void updateSink();

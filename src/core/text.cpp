@@ -3,19 +3,20 @@
 #include "core/text.h"
 
 #include <QRegularExpression>
+#include <algorithm>
 
 using namespace Qt::StringLiterals;
 
 QString Text::normalized(const QString &text)
 {
-    const QString decomposed = text.normalized(QString::NormalizationForm_KD).toLower();
-    QString out;
-    out.reserve(decomposed.size());
-    for (const QChar c : decomposed) {
-        if (c.category() != QChar::Mark_NonSpacing)
-            out.append(c);
-    }
-    return out.trimmed();
+    // NFKD does not alter ASCII. Most command names and many application
+    // names/keywords are ASCII, so avoid Unicode decomposition/category work.
+    if (std::all_of(text.cbegin(), text.cend(), [](QChar c) { return c.unicode() < 128; }))
+        return text.toLower().trimmed();
+
+    QString decomposed = text.normalized(QString::NormalizationForm_KD).toLower();
+    decomposed.removeIf([](QChar c) { return c.category() == QChar::Mark_NonSpacing; });
+    return decomposed.trimmed();
 }
 
 static int fieldScore(const QString &word, const QString &field, int prefix, int wordStart, int inside)

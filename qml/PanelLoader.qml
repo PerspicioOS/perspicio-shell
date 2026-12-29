@@ -31,8 +31,10 @@ QtObject {
                 root.window = null
             }
             const component = root.components[Panels.current]
-            if (component)
-                root.window = component.createObject(null, { screen: Panels.screen, visible: true })
+            if (component && Panels.screen) {
+                root.window = component.createObject(root, { screen: Panels.screen, visible: true })
+                if (!root.window) Panels.close()
+            }
         }
     }
 }

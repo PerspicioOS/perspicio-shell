@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Perspicio OS
 #include "services/wallpaper.h"
+#include "core/settings.h"
+#include <QCoreApplication>
+#include <QImageReader>
+#include <QQmlEngine>
 
 #include <KConfig>
 #include <KConfigGroup>
@@ -35,6 +39,34 @@ Wallpaper::Wallpaper(QObject *parent)
     reload();
 }
 
+Wallpaper *Wallpaper::instance()
+{
+    static Wallpaper *wallpaper = new Wallpaper(qApp);
+    return wallpaper;
+}
+
+Wallpaper *Wallpaper::create(QQmlEngine *, QJSEngine *)
+{
+    QQmlEngine::setObjectOwnership(instance(), QQmlEngine::CppOwnership);
+    return instance();
+}
+
+bool Wallpaper::setSource(const QString &path)
+{
+    // Só arquivos locais e pacotes com imagem legível. Nunca grava no Plasma.
+    const QFileInfo info(path);
+    if (!info.isAbsolute() || !info.exists())
+        return false;
+    const QString normalized = QDir::cleanPath(info.absoluteFilePath());
+    const QUrl candidate = image(normalized, {1920, 1080}, false);
+    if (candidate.isEmpty() || !QImageReader(candidate.toLocalFile()).canRead())
+        return false;
+    if (!Settings::instance().setWallpaper(normalized))
+        return false;
+    reload();
+    return true;
+}
+
 QString Wallpaper::fromPlasmaConfig(const QString &path)
 {
     if (!QFileInfo::exists(path))
@@ -60,7 +92,9 @@ void Wallpaper::reload()
     if (QFileInfo::exists(m_config) && !m_watcher.files().contains(m_config))
         m_watcher.addPath(m_config);
 
-    QString source = fromPlasmaConfig(m_config);
+    QString source = located(Settings::instance().wallpaper());
+    if (source.isEmpty())
+        source = fromPlasmaConfig(m_config);
     if (source.isEmpty()) {
         const KConfig globals(u"kdeglobals"_s);
         const QString theme = globals.group(u"KDE"_s).readEntry("LookAndFeelPackage", QString());

@@ -25,5 +25,11 @@ check "scripts de instalação não mexem no SDDM nem em outros pacotes" \
     '! grep -rnE "sddm|update-alternatives|systemctl (enable|disable|mask)|rm -" debian --include="*.postinst" --include="*.prerm" --include="*.postrm" --include="*.preinst"'
 check "script da sessão tem sintaxe POSIX válida" 'sh -n session/perspicio-shell-session'
 check "versões iguais no CMake e no pacote" \
-    'grep -q "VERSION $(sed -n "1s/.*(\([0-9.]*\)).*/\1/p" debian/changelog) " CMakeLists.txt'
+    'grep -q "VERSION $(sed -n "1s/.*(\([0-9.]*\)[^)]*).*/\1/p" debian/changelog) " CMakeLists.txt'
+check "tema de bloqueio instalado separado, API nativa" \
+    'grep -q "plasma/shells/org.perspicioos.shell.lockscreen" CMakeLists.txt && grep -q "X-Plasma-APIVersion.*2" lockscreen/metadata.json'
+check "nenhum comando de autenticação ou liberação manual" \
+    '! grep -rnE "pam_authenticate|loginctl.*unlock|UnlockSession|Qt.quit|XMLHttpRequest|QProcess|https?://" lockscreen/contents/lockscreen/LockView.qml'
+check "apenas a interface do greeter pode solicitar saída, guardada pelo backend" \
+    'grep -q "if (authenticator.unlocked)" lockscreen/contents/lockscreen/LockScreen.qml && grep -q "Qt.quit()" lockscreen/contents/lockscreen/LockScreen.qml'
 exit "$failures"

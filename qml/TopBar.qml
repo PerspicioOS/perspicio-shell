@@ -86,11 +86,29 @@ Window {
             onClicked: bar.toggle("brightness", this)
             onScrolled: steps => Brightness.set(0, Math.max(0.01, display.ratio + steps * 0.05))
         }
+        // Indicador de estado, independente do botão de energia. charging do
+        // UPower inclui carga em andamento, carga completa e espera na tomada.
+        Item {
+            id: batteryIndicator
+            objectName: "batteryIndicator"
+            visible: Battery.present && (Battery.percentage <= 20 || Battery.charging)
+            implicitWidth: 32
+            implicitHeight: 22
+            readonly property string description: qsTr("Bateria: %1%. %2").arg(Battery.percentage).arg(Battery.description)
+            readonly property string icon: "battery-" + Battery.percentage + (Battery.charging ? "-charging" : "")
+            Accessible.role: Accessible.StaticText
+            Accessible.name: description
+            Glyph { anchors.centerIn: parent; name: batteryIndicator.icon; size: 18 }
+            HoverHandler { id: batteryHover }
+            Tip { shown: batteryHover.hovered && Panels.current === ""; text: batteryIndicator.description }
+        }
         BarButton {
+            objectName: "powerButton"
             name: "power"
-            icon: Battery.present ? "battery-" + Battery.percentage + (Battery.charging ? "-charging" : "") : "power"
-            iconSize: Battery.present ? 18 : 15
-            text: Battery.present ? qsTr("Bateria: %1%. %2").arg(Battery.percentage).arg(Battery.description)
+            icon: "power"
+            iconSize: 15
+            // O nível continua consultável mesmo quando o indicador está oculto.
+            text: Battery.present ? qsTr("Energia e sessão — %1").arg(batteryIndicator.description)
                                   : qsTr("Energia e sessão")
             onClicked: bar.toggle("power", this)
         }

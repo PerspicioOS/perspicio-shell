@@ -18,13 +18,50 @@ die() { echo "$NAME: $1" >&2; exit 1; }
 [ "$(id -u)" -ne 0 ] || die "não deve ser aberta como administrador (root)"
 [ -n "${XDG_RUNTIME_DIR:-}" ] || die "XDG_RUNTIME_DIR não está definido (login sem systemd-logind?)"
 [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] || die "não há um barramento D-Bus de usuário (instale dbus-user-session)"
+[ -d "$XDG_RUNTIME_DIR" ] && [ ! -L "$XDG_RUNTIME_DIR" ] &&
+    [ "$(stat -c '%u:%a' -- "$XDG_RUNTIME_DIR")" = "$(id -u):700" ] &&
+    [ "$(realpath -e -- "$XDG_RUNTIME_DIR")" = "$XDG_RUNTIME_DIR" ] ||
+    die "diretório temporário da sessão não é privado"
+umask 077
+# Uma única instância pode preparar a sessão; o bloqueio é liberado mesmo após falha.
+lock="$XDG_RUNTIME_DIR/perspicio-shell.lock"
+[ ! -L "$lock" ] && { [ ! -e "$lock" ] || [ -f "$lock" ]; } || die "bloqueio inválido"
+exec 9>>"$lock" || die "não foi possível abrir o bloqueio"
+flock -n 9 || die "a sessão já está sendo preparada"
 systemctl --user show-environment >/dev/null 2>&1 || die "o systemd do usuário não responde"
 if systemctl --user -q is-active graphical-session.target; then
     die "já existe uma sessão gráfica aberta para este usuário"
 fi
 
 config=${XDG_CONFIG_HOME:-$HOME/.config}
-before=$(systemctl --user show-environment)    # para devolver tudo como estava ao sair
+# Pasta exclusiva desta execução: não segue uma pasta preexistente nem apaga árvores.
+runtime=$(mktemp -d "$XDG_RUNTIME_DIR/perspicio-shell.XXXXXXXX") || die "não foi possível preparar a pasta privada"
+snapshot="$runtime/environment.json"
+prepared=no
+started=no
+finish() {
+    result=$?
+    trap - EXIT HUP INT TERM
+    stopped=yes
+    if [ "$started" = yes ]; then
+        systemctl --user stop "$UNIT" graphical-session.target || stopped=no
+    fi
+    restored=yes
+    if [ "$prepared" = yes ] && [ "$stopped" = yes ]; then
+        /usr/bin/perspicio-shell --restore-session-env "$snapshot" || restored=no
+    fi
+    if [ "$restored" = no ]; then
+        echo "$NAME: restauração incompleta; cópia privada mantida em $snapshot" >&2
+    fi
+    if [ "$stopped" = yes ] && [ "$restored" = yes ]; then
+        rm -f -- "$snapshot" "$runtime/defaults/kdeglobals" "$runtime/defaults/kwinrc" "$runtime/defaults/kcminputrc"
+        rmdir -- "$runtime/defaults" 2>/dev/null || :
+        rmdir -- "$runtime" 2>/dev/null || :
+    fi
+    exit "$result"
+}
+trap finish EXIT
+trap 'exit 0' TERM HUP INT
 
 # ---------- Idioma e formatos escolhidos nas configurações do KDE ----------
 # Só linhas CHAVE=valor dos grupos certos, e só com caracteres válidos num nome de idioma
@@ -56,6 +93,7 @@ fi
 
 # ---------- Ambiente ----------
 export XDG_SESSION_TYPE=wayland
+export PERSPICIO_SHELL_SESSION=1
 export XDG_CURRENT_DESKTOP=KDE          # temas, portais e aplicativos do KDE se integram por aqui
 export XDG_MENU_PREFIX=plasma-
 export KDE_FULL_SESSION=true
@@ -89,9 +127,8 @@ set -u
 # tema do sistema numa pasta temporária
 defaults="$config/kdedefaults"
 if [ ! -e "$defaults/kdeglobals" ]; then
-    defaults="$XDG_RUNTIME_DIR/perspicio-shell/defaults"
-    mkdir -p "$defaults"
-    rm -f "$defaults/kdeglobals" "$defaults/kwinrc" "$defaults/kcminputrc"
+    defaults="$runtime/defaults"
+    mkdir "$defaults" || die "não foi possível preparar os padrões do tema"
     /usr/bin/perspicio-shell --prepare-theme "$defaults" || true
 fi
 export XDG_CONFIG_DIRS="$defaults:$XDG_CONFIG_DIRS"
@@ -99,29 +136,30 @@ export XDG_CONFIG_DIRS="$defaults:$XDG_CONFIG_DIRS"
 # ---------- Início ----------
 # Sobras de uma sessão anterior atrapalhariam o KWin (ele abriria dentro de outra tela)
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET XAUTHORITY
-systemctl --user unset-environment DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET XAUTHORITY
+# Importa apenas variáveis relevantes à sessão gráfica, não todo o ambiente
+# (que pode conter tokens de ferramentas, chaves ou dados de outros aplicativos).
+variables=$(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' |
+    grep -E '^(XDG_[A-Za-z0-9_]+|KDE_[A-Za-z0-9_]+|QT_[A-Za-z0-9_]+|XKB_[A-Za-z0-9_]+|GTK_[A-Za-z0-9_]+|GDK_[A-Za-z0-9_]+|LC_[A-Z_]+|LANG|LANGUAGE|PATH|PERSPICIO_SHELL_SESSION|DBUS_SESSION_BUS_ADDRESS|XCURSOR_THEME|XCURSOR_SIZE|PULSE_SERVER|SSH_AUTH_SOCK)$')
+# Snapshot exato via D-Bus, sem eval de texto e antes de qualquer alteração.
+# shellcheck disable=SC2086
+/usr/bin/perspicio-shell --save-session-env "$snapshot" $variables DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET XAUTHORITY PLASMA_DEFAULT_SHELL ||
+    die "não foi possível guardar o ambiente da sessão"
+prepared=yes
+systemctl --user unset-environment DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET XAUTHORITY ||
+    die "não foi possível limpar o ambiente gráfico anterior"
+# shellcheck disable=SC2086
+dbus-update-activation-environment --systemd $variables ||
+    die "não foi possível preparar o ambiente"
 
-variables=$(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' | grep -v -x -e SHLVL -e PWD -e OLDPWD -e _ -e SHELL)
-# shellcheck disable=SC2086  # uma palavra por variável
-dbus-update-activation-environment --systemd $variables || die "não foi possível preparar o ambiente"
+# Apenas o ambiente systemd desta sessão; não altera plasmashellrc nem a
+# configuração do bloqueio. Uma escolha explícita do usuário tem precedência.
+# Não importar esta variável para o ambiente de ativação D-Bus compartilhado.
+systemctl --user set-environment PLASMA_DEFAULT_SHELL=org.perspicioos.shell.lockscreen ||
+    die "não foi possível preparar o tema da tela de bloqueio"
 
-finish() {
-    systemctl --user stop "$UNIT" graphical-session.target
-    # shellcheck disable=SC2086
-    systemctl --user unset-environment $variables WAYLAND_DISPLAY DISPLAY XAUTHORITY 2>/dev/null
-    printf '%s\n' "$before" | while IFS= read -r line; do
-        case $line in
-            *=\$\'*) ;;    # valores com aspas especiais não são repostos
-            *=*) systemctl --user set-environment "$line" 2>/dev/null ;;
-        esac
-    done
-    rm -rf "$XDG_RUNTIME_DIR/perspicio-shell"
-}
-trap finish EXIT
-trap 'exit 0' TERM HUP INT
-
-systemctl --user reset-failed
-systemctl --user daemon-reload    # refaz a lista de aplicativos de início automático
+systemctl --user reset-failed perspicio-shell.service "$UNIT" 2>/dev/null || :
+systemctl --user daemon-reload || die "não foi possível recarregar as unidades da sessão"
+started=yes
 systemctl --user start "$UNIT" || die "a sessão não pôde ser iniciada (veja: journalctl --user -b)"
 # Se a shell não abriu, volta para a tela de login em vez de deixar uma tela vazia. Uma falha
 # posterior não encerra nada: o systemd reinicia a shell e os aplicativos continuam abertos.

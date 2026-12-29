@@ -31,7 +31,7 @@ DockModel::DockModel(AppCatalog *catalog, WindowSource *source, QObject *parent)
 {
     m_pinned = Settings::instance().hasPinned() ? Settings::instance().pinned() : catalog->defaultPinned();
     connect(m_catalog, &AppCatalog::changed, this, &DockModel::refresh);
-    connect(m_source, &WindowSource::changed, this, &DockModel::refresh);
+    connect(m_source, &WindowSource::changed, this, &DockModel::refreshWindows);
     refresh();
 }
 
@@ -55,7 +55,26 @@ DockModel::Entry DockModel::pinnedEntry(const QString &id) const
 
 void DockModel::refresh()
 {
-    const QList<WindowInfo> windows = m_source->windows();
+    rebuild(m_source->windows());
+}
+
+void DockModel::refreshWindows()
+{
+    const auto windows = m_source->windows();
+    const bool same = std::equal(windows.cbegin(), windows.cend(), m_previousWindows.cbegin(), m_previousWindows.cend(),
+        [](const WindowInfo &a, const WindowInfo &b) {
+            return a.id == b.id && a.appId == b.appId && a.resourceName == b.resourceName && a.title == b.title
+                && a.active == b.active && a.minimized == b.minimized && a.attention == b.attention;
+        });
+    // Overlap still receives the original events, including geometry and
+    // desktops. No change in the dock visibility policy/timing.
+    if (!same)
+        rebuild(windows);
+}
+
+void DockModel::rebuild(const QList<WindowInfo> &windows)
+{
+    m_previousWindows = windows;
     QHash<quint64, quint64> lastUse;
     for (const WindowInfo &window : windows) {
         quint64 use = m_lastUse.value(window.id, 0);
@@ -75,6 +94,13 @@ void DockModel::refresh()
             Entry kept = entry;
             kept.pinned = false;
             kept.windows.clear();
+            if (!kept.key.startsWith("janela:"_L1)) {
+                const auto app = m_catalog->find(kept.key);
+                if (!app.id.isEmpty()) {
+                    kept.name = app.name;
+                    kept.icon = app.icon;
+                }
+            }
             next.append(kept);
         }
     }

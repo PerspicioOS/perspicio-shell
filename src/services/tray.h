@@ -6,6 +6,7 @@
 #include <QDBusContext>
 #include <QIcon>
 #include <QTimer>
+#include <QSet>
 #include <QtQml/qqmlregistration.h>
 
 class QJSEngine;
@@ -33,12 +34,14 @@ signals:
     void updated();
 
 private slots:
-    void scheduleReload() { m_reload.start(); }
+    void scheduleReload() { if (m_loading) m_dirty = true; else if (!m_reload.isActive()) m_reload.start(); }
 
 private:
     void reload();
     QTimer m_reload;
     QString m_interface;
+    bool m_loading = false;
+    bool m_dirty = false;
 };
 
 // Bandeja do sistema. Quem registra os ícones é o org.kde.StatusNotifierWatcher (kded6, do KDE); a
@@ -73,4 +76,7 @@ private:
     void call(int row, const QString &method, const QVariantList &arguments);
 
     QList<TrayItem *> m_items;
+    quint64 m_generation = 0;
+    bool m_attaching = false;
+    QSet<QString> m_unregistered;
 };

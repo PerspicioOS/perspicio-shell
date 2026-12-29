@@ -1,7 +1,8 @@
 cmake_minimum_required(VERSION 3.21)
-project(PerspicioShell VERSION 0.1.1 LANGUAGES CXX
+project(PerspicioShell VERSION 0.2.0 LANGUAGES CXX
         DESCRIPTION "Graphical shell for Perspicio OS")
 
+set(SHELL_PACKAGE_VERSION "${PROJECT_VERSION}~teste5")
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
@@ -22,7 +23,7 @@ qt_add_library(shellui STATIC)
 set_source_files_properties(qml/Panels.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set(SHELL_QML
     qml/Main.qml qml/Panels.qml qml/PanelLoader.qml
-    qml/Backdrop.qml qml/TopBar.qml qml/Dock.qml qml/DockWindow.qml qml/Launcher.qml qml/NotificationPopups.qml
+    qml/Backdrop.qml qml/TopBar.qml qml/Dock.qml qml/DockWindow.qml qml/Launcher.qml qml/NotificationPopups.qml qml/OnScreenDisplay.qml
     qml/panels/PanelWindow.qml qml/panels/NetworkPanel.qml qml/panels/SoundPanel.qml qml/panels/BrightnessPanel.qml
     qml/panels/PowerPanel.qml qml/panels/CalendarPanel.qml qml/panels/NotificationsPanel.qml
     qml/controls/AppIcon.qml qml/controls/BarButton.qml qml/controls/DockItem.qml qml/controls/Glyph.qml
@@ -36,7 +37,7 @@ qt_add_qml_module(shellui
     OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml/PerspicioShell
     NO_IMPORT_SCAN
     SOURCES
-        src/core/dbus.h src/core/listsync.h
+        src/core/dbus.h src/core/listsync.h src/core/safeicon.h src/core/safeicon.cpp src/core/sessionenv.h src/core/sessionenv.cpp
         src/core/settings.h src/core/settings.cpp
         src/core/text.h src/core/text.cpp
         src/apps/appcatalog.h src/apps/appcatalog.cpp
@@ -62,7 +63,7 @@ qt_add_qml_module(shellui
     QML_FILES ${SHELL_QML}
 )
 target_include_directories(shellui PUBLIC src src/apps src/windows src/services src/ui)
-target_compile_definitions(shellui PUBLIC PERSPICIO_SHELL_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(shellui PUBLIC PERSPICIO_SHELL_VERSION="${SHELL_PACKAGE_VERSION}")
 target_compile_options(shellui PRIVATE -Wall -Wextra)
 target_link_libraries(shellui PUBLIC
     Qt6::Core Qt6::Gui Qt6::DBus Qt6::Qml Qt6::Quick Qt6::QuickControls2
@@ -84,6 +85,9 @@ install(PROGRAMS session/perspicio-shell-session DESTINATION ${CMAKE_INSTALL_BIN
 install(FILES session/session-perspicio-shell.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/wayland-sessions)
 install(FILES session/perspicio-shell.service session/perspicio-shell-session.target
         DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/systemd/user)
+
+install(DIRECTORY lockscreen/ DESTINATION ${CMAKE_INSTALL_DATADIR}/plasma/shells/org.perspicioos.shell.lockscreen
+        FILES_MATCHING PATTERN "*.qml" PATTERN "*.json")
 
 # ---------- Testes ----------
 if(PERSPICIO_SHELL_BUILD_TESTS)

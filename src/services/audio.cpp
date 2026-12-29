@@ -32,8 +32,12 @@ void Audio::updateSink()
             m_sink->disconnect(this);
         m_sink = sink;
         if (m_sink) {
-            connect(m_sink, &Sink::volumeChanged, this, &Audio::changed);
-            connect(m_sink, &Sink::mutedChanged, this, &Audio::changed);
+            const auto level = [this] {
+                emit changed();
+                emit levelChanged(qRound(volume() * 100), muted());
+            };
+            connect(m_sink, &Sink::volumeChanged, this, level);
+            connect(m_sink, &Sink::mutedChanged, this, level);
             connect(m_sink, &QObject::destroyed, this, [this] {
                 m_sink = nullptr;
                 emit changed();

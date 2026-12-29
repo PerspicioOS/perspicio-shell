@@ -8,19 +8,29 @@ QtObject {
     id: root
 
     property string current: ""
-    property var screen: null
+    property string screenName: ""
+    readonly property var screen: findScreen(screenName)
     property real anchor: 0          // centro do botão, em pixels a partir da esquerda; 0 = canto padrão
-    property var lastScreen: null    // último monitor usado
+    property string lastScreenName: ""
+    readonly property var lastScreen: findScreen(lastScreenName) ?? Application.screens[0] ?? null
+
+    function findScreen(name) {
+        return Application.screens.find(s => s.name === name) ?? null
+    }
+
+    onScreenChanged: if (current !== "" && screen === null) close()
 
     function toggle(name, onScreen, x) {
-        const target = onScreen ?? Application.screens[0]
+        const target = findScreen(onScreen?.name ?? "") ?? Application.screens[0]
+        if (!target || !["launcher", "network", "sound", "brightness", "notifications", "calendar", "power"].includes(name))
+            return
         if (isOpen(name, target)) {
             close()
             return
         }
         current = ""
-        screen = target
-        lastScreen = target
+        screenName = target.name
+        lastScreenName = target.name
         anchor = x ?? 0
         current = name
     }

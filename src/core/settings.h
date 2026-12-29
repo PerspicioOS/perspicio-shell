@@ -15,6 +15,9 @@ public:
     QStringList pinned() const;
     void setPinned(const QStringList &ids);
 
+    QString wallpaper() const;
+    bool setWallpaper(const QString &path);
+
     bool doNotDisturb() const;
     void setDoNotDisturb(bool on);
 

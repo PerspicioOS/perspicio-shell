@@ -3,6 +3,8 @@
 #pragma once
 
 #include <QObject>
+#include <QDBusConnection>
+#include <QDBusMessage>
 #include <QtQml/qqmlregistration.h>
 
 // Bloquear, suspender, sair, reiniciar e desligar. O systemd-logind faz o bloqueio e a suspensão;
@@ -20,6 +22,7 @@ class Session : public QObject
 public:
     explicit Session(QObject *parent = nullptr);
 
+    bool pending() const { return m_pending; }
     bool canSuspend() const { return m_suspend; }
     bool canPowerOff() const { return m_powerOff; }
     bool canReboot() const { return m_reboot; }
@@ -32,10 +35,17 @@ public:
 
 signals:
     void changed();
+    void operationFailed(const QString &message);
 
 private:
     void query(const QString &method, bool *target);
     void shutdown(const QString &method);
+    void refresh();
+    void fail(const QString &message);
+    void request(const QDBusConnection &bus, const QDBusMessage &message, const QString &error);
+
+    quint64 m_generation = 0;
+    bool m_pending = false;
 
     bool m_suspend = false;
     bool m_powerOff = false;

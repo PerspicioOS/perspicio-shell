@@ -37,22 +37,30 @@ bool Notifications::registerService()
 {
     QDBusConnection bus = QDBusConnection::sessionBus();
     auto *interface = new NotificationsInterface(this);
-    connect(this, &Notifications::closed, interface, &NotificationsInterface::NotificationClosed);
-    connect(this, &Notifications::actionInvoked, interface, &NotificationsInterface::ActionInvoked);
-    return bus.registerObject(u"/org/freedesktop/Notifications"_s, interface,
-                              QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals)
-        && bus.registerService(u"org.freedesktop.Notifications"_s);
+    const QString path = u"/org/freedesktop/Notifications"_s;
+    if (!bus.registerObject(path, interface, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals)) {
+        delete interface;
+        return false;
+    }
+    if (!bus.registerService(u"org.freedesktop.Notifications"_s)) {
+        bus.unregisterObject(path);
+        delete interface;
+        return false;
+    }
+    return true;
 }
 
 uint NotificationsInterface::Notify(const QString &app_name, uint replaces_id, const QString &app_icon, const QString &summary,
                                     const QString &body, const QStringList &actions, const QVariantMap &hints, int expire_timeout)
 {
-    return Notifications::instance()->notify(app_name, replaces_id, app_icon, summary, body, actions, hints, expire_timeout);
+    return Notifications::instance()->notify(app_name, replaces_id, app_icon, summary, body, actions, hints, expire_timeout,
+                                             calledFromDBus() ? message().service() : QString());
 }
 
 void NotificationsInterface::CloseNotification(uint id)
 {
-    Notifications::instance()->close(id, Notifications::ClosedByApp);
+    if (calledFromDBus() && !Notifications::instance()->closeFromApp(id, message().service()))
+        sendErrorReply(QDBusError::AccessDenied, tr("A notificação pertence a outro aplicativo."));
 }
 
 QStringList NotificationsInterface::GetCapabilities() const
@@ -89,9 +97,11 @@ static QImage decodeImage(const QVariant &hint)
     // Os números vêm de outro programa: tudo é conferido antes de ler os dados
     const bool sane = width > 0 && height > 0 && width <= 1024 && height <= 1024 && bits == 8
         && channels == (alpha ? 4 : 3) && stride >= width * channels && stride <= 8192
-        && data.size() >= qsizetype(stride) * (height - 1) + width * channels;
+        && data.size() <= 8 * 1024 * 1024 && data.size() >= qsizetype(stride) * (height - 1) + width * channels;
     if (!sane)
         return {};
+    if (data.size() < qsizetype(stride) * height)
+        data.append(QByteArray(qsizetype(stride) * height - data.size(), char(0)));
     const QImage image(reinterpret_cast<const uchar *>(data.constData()), width, height, stride,
                        alpha ? QImage::Format_RGBA8888 : QImage::Format_RGB888);
     return image.scaled(96, 96, Qt::KeepAspectRatio, Qt::SmoothTransformation).copy();
@@ -99,14 +109,23 @@ static QImage decodeImage(const QVariant &hint)
 
 static QString iconName(const QString &value)
 {
-    return value.startsWith("file:"_L1) ? QUrl(value).toLocalFile() : value;
+    if (value.size() > 4096 || value.startsWith(u'@'))
+        return {};
+    if (value.startsWith("file:"_L1)) {
+        const QUrl url(value);
+        return url.isLocalFile() && url.host().isEmpty() ? url.toLocalFile() : QString();
+    }
+    return value;
 }
 
 uint Notifications::notify(const QString &appName, uint replaces, const QString &appIcon, const QString &summary,
-                           const QString &body, const QStringList &actions, const QVariantMap &hints, int timeout)
+                           const QString &body, const QStringList &actions, const QVariantMap &hints, int timeout, const QString &owner)
 {
-    const int replaced = replaces ? indexOf(replaces) : -1;
+    int replaced = replaces ? indexOf(replaces) : -1;
+    if (replaced >= 0 && m_items.at(replaced).owner != owner)
+        replaced = -1; // um ID alheio nunca autoriza substituir seu conteúdo
     Notification item;
+    item.owner = owner;
     if (replaced >= 0) {
         item.id = replaces;
     } else {
@@ -117,12 +136,18 @@ uint Notifications::notify(const QString &appName, uint replaces, const QString 
     }
 
     AppInfo app;
-    if (const QString entry = hints.value(u"desktop-entry"_s).toString(); !entry.isEmpty())
+    if (const QString entry = hints.value(u"desktop-entry"_s).toString(); !entry.isEmpty() && entry.size() <= 512)
         app = AppCatalog::instance()->find(AppCatalog::instance()->resolve(entry));
     item.appName = Text::plain(app.name.isEmpty() ? appName : app.name, 60);
     item.summary = Text::plain(summary, 160);
     item.body = Text::plain(body);
-    item.actions = actions.size() % 2 ? QStringList() : actions.mid(0, 8);
+    if (actions.size() % 2 == 0) {
+        for (int i = 0; i < qMin<qsizetype>(actions.size(), 8); i += 2) {
+            if (actions.at(i).isEmpty() || actions.at(i).size() > 256)
+                continue;
+            item.actions << actions.at(i) << Text::plain(actions.at(i + 1), 40);
+        }
+    }
     item.time = QDateTime::currentDateTime();
     item.critical = hints.value(u"urgency"_s).toInt() == 2;
     item.popup = item.critical || !m_doNotDisturb;
@@ -152,6 +177,7 @@ uint Notifications::notify(const QString &appName, uint replaces, const QString 
             close(m_items.constLast().id, Expired);
         emit countChanged();
     }
+    stopTimer(item.id);
     if (item.popup)
         armTimer(item.id, timeout < 0 ? (item.critical ? 0 : defaultTimeout) : timeout);
     return item.id;
@@ -168,6 +194,8 @@ int Notifications::indexOf(uint id) const
 
 void Notifications::armTimer(uint id, int timeout)
 {
+    if (timeout <= 0)
+        return;
     QTimer *&timer = m_timers[id];
     if (!timer) {
         timer = new QTimer(this);
@@ -197,7 +225,7 @@ void Notifications::expire(uint id)
     if (row < 0)
         return;
     m_items[row].popup = false;
-    delete m_timers.take(id);
+    stopTimer(id);
     emit dataChanged(index(row), index(row));
 }
 
@@ -206,14 +234,44 @@ void Notifications::close(uint id, CloseReason reason)
     const int row = indexOf(id);
     if (row < 0)
         return;
-    if (QTimer *timer = m_timers.take(id))
-        timer->deleteLater();
+    const QString owner = m_items.at(row).owner;
+    stopTimer(id);
     m_images.remove(id);
     beginRemoveRows({}, row, row);
     m_items.removeAt(row);
     endRemoveRows();
     emit countChanged();
+    sendToOwner(owner, u"NotificationClosed"_s, {id, uint(reason)});
     emit closed(id, reason);
+}
+
+void Notifications::stopTimer(uint id)
+{
+    if (QTimer *timer = m_timers.take(id)) {
+        timer->stop();
+        timer->deleteLater();
+    }
+}
+
+bool Notifications::closeFromApp(uint id, const QString &owner)
+{
+    const int row = indexOf(id);
+    if (row < 0)
+        return true;
+    if (owner.isEmpty() || m_items.at(row).owner != owner)
+        return false;
+    close(id, ClosedByApp);
+    return true;
+}
+
+void Notifications::sendToOwner(const QString &owner, const QString &signal, const QVariantList &arguments)
+{
+    if (owner.isEmpty())
+        return;
+    auto message = QDBusMessage::createTargetedSignal(owner, u"/org/freedesktop/Notifications"_s,
+                                                       u"org.freedesktop.Notifications"_s, signal);
+    message.setArguments(arguments);
+    QDBusConnection::sessionBus().send(message);
 }
 
 void Notifications::clear()
@@ -230,6 +288,7 @@ void Notifications::invoke(uint id, const QString &action)
     const QStringList &actions = m_items.at(row).actions;
     for (int i = 0; i + 1 < actions.size(); i += 2) {
         if (actions.at(i) == action) {
+            sendToOwner(m_items.at(row).owner, u"ActionInvoked"_s, {id, action});
             emit actionInvoked(id, action);
             break;
         }
@@ -262,7 +321,7 @@ QVariant Notifications::data(const QModelIndex &index, int role) const
         QVariantList list;
         for (int i = 0; i + 1 < n.actions.size(); i += 2) {
             if (n.actions.at(i) != "default"_L1)
-                list.append(QVariantMap{{u"key"_s, n.actions.at(i)}, {u"text"_s, Text::plain(n.actions.at(i + 1), 40)}});
+                list.append(QVariantMap{{u"key"_s, n.actions.at(i)}, {u"text"_s, n.actions.at(i + 1)}});
         }
         return list;
     }

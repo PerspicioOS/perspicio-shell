@@ -122,16 +122,16 @@ def windows():
     return [named(w) for w in (reports.last or []) if not w["hidden"]]
 
 
-BAR, DOCK, EDGE, DESKTOP, LAUNCHER, PANEL, POPUP, TIP = ("barra", "dock", "borda", "papel de parede", "lançador", "painel", "aviso",
+BAR, DOCK, EDGE, DESKTOP, OVERLAY, PANEL, POPUP, TIP = ("barra", "dock", "borda", "papel de parede", "sobreposição", "painel", "aviso",
                                                             "dica")
 
 
 def named(w):
-    """Superfícies layer-shell não têm título: são reconhecidas pelas medidas."""
+    """Superfícies layer-shell são reconhecidas pelas medidas; a sobreposição ativa pode ser lançador ou energia."""
     if w["title"] == "" and w["app"] == "perspicio-shell":
         size = round(w["w"]), round(w["h"])
-        w["title"] = (BAR if size[1] == 28 else EDGE if size[1] == 1 else TIP if size[1] < 40 else DOCK if size[1] == 52 else DESKTOP if size[1] > 700
-                      else POPUP if size[0] == 360 else LAUNCHER if size[0] == 420 else PANEL)
+        w["title"] = (BAR if size[1] == 28 else EDGE if size[1] == 1 else TIP if size[1] < 40 else DOCK if size[1] == 52 else (OVERLAY if w["active"] else DESKTOP) if size[0] >= 800 and size[1] >= 500
+                      else POPUP if size[0] == 360 else PANEL)
     return w
 
 
@@ -265,15 +265,17 @@ try:
 
     # Cliques de verdade na barra. Pelo D-Bus, os painéis abriam mesmo quando a barra não respondia ao mouse.
     def panel():
-        return [w for w in find(PANEL) + find(LAUNCHER) if w["active"]]
+        return [w for w in find(PANEL) + find(OVERLAY) if w["active"]]
+    def panel_closed():
+        return not find(PANEL) and not find(OVERLAY) and len(find(DESKTOP)) == 1
     pointer("move", 18, 14, "click")
-    check("clicar no botão do lançador o abre", wait(lambda: find(LAUNCHER)))
+    check("clicar no botão do lançador abre em tela cheia", wait(lambda: [box(w) for w in find(OVERLAY)] == [(0, 0, 1366, 768)]), find(OVERLAY))
     spin(0.5)
-    check("e ele continua aberto", bool(find(LAUNCHER)))
+    check("e ele continua aberto", bool(find(OVERLAY)))
     pointer("click")
-    check("clicar de novo o fecha", wait(lambda: not find(LAUNCHER)))
-    # Da direita para a esquerda, de 10 em 10 px: cada painel nasce centralizado no botão que o abriu, ou
-    # encostado na borda (x + largura = 1360)
+    check("clicar de novo o fecha e descarta a superfície", wait(lambda: not find(OVERLAY) and len(find(DESKTOP)) == 1))
+    # Da direita para a esquerda, de 10 em 10 px: painéis normais presos à
+    # barra, energia em sobreposição de tela cheia. Nenhum teste aciona as ações de energia.
     buttons = {}
     for x in range(1350, 1000, -10):
         pointer("move", x, 14, "click")
@@ -282,24 +284,27 @@ try:
         opened = box(panel()[0])
         buttons.setdefault(opened, x)
         pointer("move", 300, 500, "click")
-        wait(lambda: not find(PANEL))
+        wait(panel_closed)
     expected = 3 + len(available)    # energia, avisos e relógio existem sempre
     check(f"cada um dos {expected} botões da direita abre o próprio painel ({', '.join(available)})", len(buttons) == expected, buttons)
     places = list(buttons.items())
+    power_button_x = buttons.get((0, 0, 1366, 768))
+    check("o botão de energia abre a sobreposição centralizada", power_button_x is not None, buttons)
     for place, x in places:
         pointer("move", x, 14, "click")
         opened = wait(lambda: [box(w) for w in panel()] == [place])
         spin(0.4)
         still = [box(w) for w in panel()] == [place]
         pointer("click")
-        closed = wait(lambda: not find(PANEL))
+        closed = wait(panel_closed)
         check(f"o botão em x={x} abre, mantém e fecha", opened and still and closed, (opened, still, closed))
-    pointer("move", places[0][1], 14, "click")
-    wait(lambda: [box(w) for w in panel()] == [places[0][0]])
-    pointer("move", places[-1][1], 14, "click")
-    check("clicar em outro botão troca de painel", wait(lambda: [box(w) for w in find(PANEL)] == [places[-1][0]]), find(PANEL))
+    normal_places = [(place,x) for place,x in places if place != (0,0,1366,768)]
+    pointer("move", normal_places[0][1], 14, "click")
+    wait(lambda: [box(w) for w in panel()] == [normal_places[0][0]])
+    pointer("move", normal_places[-1][1], 14, "click")
+    check("clicar em outro botão normal troca de painel", wait(lambda: [box(w) for w in find(PANEL)] == [normal_places[-1][0]]), find(PANEL))
     pointer("move", 300, 500, "click")
-    wait(lambda: not find(PANEL))
+    wait(panel_closed)
     (x, y, w, h), button = places[3]    # da direita: relógio, avisos, energia, brilho
     pointer("move", button, 14, "wheel", -1)
     check("a roda do mouse no botão de brilho muda o brilho", wait(lambda: screen.brightness != 70), screen.brightness)
@@ -309,11 +314,11 @@ try:
     pointer("move", x + w * 0.45, y + h - 30, "click")
     check("e o controle do painel também", wait(lambda: screen.brightness < before - 10), (before, screen.brightness))
     pointer("move", 600, 14, "click")
-    check("clicar na parte vazia da barra fecha", wait(lambda: not find(PANEL)))
+    check("clicar na parte vazia da barra fecha", wait(panel_closed))
     pointer("move", places[0][1], 14, "press", "wait", 1200, "release")
     check("um clique demorado também vale", wait(panel))
     pointer("move", 300, 500, "click")
-    wait(lambda: not find(PANEL))
+    wait(panel_closed)
 
     first = dock["x"] + 30, dock["y"] + dock["h"] / 2
     for i in range(2):    # a primeira dica de cada aplicativo já nascia no lugar errado
@@ -350,6 +355,18 @@ try:
     full = start(TOOL, "window", "teste.b", "Maximizada", "maximized")
     check("a janela maximizada respeita a barra", wait(lambda: [box(w) for w in find("Maximizada")] == [(0, 28, 1366, 740)]), find("Maximizada"))
     check("a dock se esconde", wait(lambda: not find(DOCK)))
+    if power_button_x is not None:
+        pointer("move", power_button_x, 14, "click")
+        check("energia cobre a tela sem alterar área útil da janela maximizada", wait(lambda: [box(w) for w in find(OVERLAY)] == [(0,0,1366,768)]
+              and [box(w) for w in find("Maximizada")] == [(0,28,1366,740)]))
+        press("esc")
+        check("Esc fecha energia sem executar ação", wait(panel_closed))
+    press("meta")
+    check("o lançador cobre a tela mesmo com janela maximizada", wait(lambda: [box(w) for w in find(OVERLAY)] == [(0, 0, 1366, 768)]))
+    check("abrir o lançador não altera a área útil", [box(w) for w in find("Maximizada")] == [(0, 28, 1366, 740)])
+    press("meta")
+    check("Meta fecha o lançador, sem alterar a janela maximizada", wait(lambda: not find(OVERLAY)
+          and len(find(DESKTOP)) == 1 and [box(w) for w in find("Maximizada")] == [(0, 28, 1366, 740)]))
     pointer("move", 683, 700, "move", 683, 767, "wait", 400)
     check("e volta quando o mouse encosta na borda", wait(lambda: find(DOCK), 2))
     spin(1.5)
@@ -371,26 +388,31 @@ try:
     wait(lambda: find(DOCK))
 
     press("meta")
-    check("a tecla Meta abre o lançador", wait(lambda: find(LAUNCHER)))
-    check("no canto esquerdo, abaixo da barra", [(w["x"], w["y"]) for w in find(LAUNCHER)] == [(6, 34)], find(LAUNCHER))
-    check("já com o teclado", wait(lambda: any(w["active"] for w in find(LAUNCHER))))
+    check("a tecla Meta abre o lançador", wait(lambda: find(OVERLAY)))
+    check("tela inteira, sem reduzir a área das janelas", [box(w) for w in find(OVERLAY)] == [(0, 0, 1366, 768)], find(OVERLAY))
+    check("já com o teclado", wait(lambda: any(w["active"] for w in find(OVERLAY))))
     press(*"zebra", "down", "esc")
-    check("Esc limpa a pesquisa sem fechar", bool(find(LAUNCHER)))
+    check("Esc limpa a pesquisa sem fechar", bool(find(OVERLAY)))
     before = len(find("Janela B"))
     press("z", "e", "b", "r", "a")
     pointer("key", 57)    # espaço
     press("b", "enter")
     check("pesquisar e apertar Enter abre o aplicativo", wait(lambda: len(find("Janela B")) > before))
-    check("e fecha o lançador", wait(lambda: not find(LAUNCHER)))
+    check("e fecha o lançador", wait(lambda: not find(OVERLAY)))
 
     control = dbus.Interface(bus.get_object("org.perspicioos.Shell", "/Shell"), "org.perspicioos.Shell")
     for panel in ("sound", "network", "notifications", "power", "calendar", "brightness"):
         control.toggle(panel)
-        opened = wait(lambda: [w for w in find(PANEL) if w["active"]])
-        check(f"o painel {panel} abre abaixo da barra, um por vez", bool(opened) and len(find(PANEL)) == 1 and opened[0]["y"] == 34
-              and opened[0]["x"] + opened[0]["w"] == 1360, find(PANEL))
+        if panel == "power":
+            check("energia abre sobre todo o monitor pelo D-Bus", wait(lambda: [box(w) for w in find(OVERLAY)] == [(0,0,1366,768)]), find(OVERLAY))
+            press("esc")
+            check("Esc descarta a janela de energia", wait(panel_closed))
+        else:
+            opened = wait(lambda: [w for w in find(PANEL) if w["active"]])
+            check(f"o painel {panel} abre abaixo da barra, um por vez", bool(opened) and len(find(PANEL)) == 1 and opened[0]["y"] == 34
+                  and opened[0]["x"] + opened[0]["w"] == 1360, find(PANEL))
     pointer("move", 300, 500, "click")
-    check("clicar fora fecha o painel", wait(lambda: not find(PANEL)))
+    check("clicar fora fecha o painel", wait(panel_closed))
 
     notifications = dbus.Interface(bus.get_object("org.freedesktop.Notifications", "/org/freedesktop/Notifications"), "org.freedesktop.Notifications")
     active = [w["title"] for w in windows() if w["active"]]
@@ -416,9 +438,14 @@ try:
     stop(full)
     # Pelo meio da tela e com folga: o KWin segura o ponteiro nos cantos e na borda entre dois monitores
     pointer("move", 1300, 400, "move", 2000, 400, "move", 1366 + 18, 14, "click")
-    check("o botão do segundo monitor abre o lançador nele", wait(lambda: [w["x"] for w in find(LAUNCHER)] == [1372]), find(LAUNCHER))
+    check("o botão do segundo monitor abre o lançador em tela cheia nele", wait(lambda: [box(w) for w in find(OVERLAY)] == [(1366, 0, 1366, 768)]), find(OVERLAY))
     pointer("click")
-    check("e o fecha", wait(lambda: not find(LAUNCHER)))
+    check("e o fecha, deixando só os fundos dos dois monitores", wait(lambda: not find(OVERLAY) and len(find(DESKTOP)) == 2))
+    if power_button_x is not None:
+        pointer("move", 1366 + power_button_x, 14, "click")
+        check("energia abre no segundo monitor", wait(lambda: [box(w) for w in find(OVERLAY)] == [(1366,0,1366,768)]), find(OVERLAY))
+        press("esc")
+        check("e fecha sem executar ação", wait(lambda: not find(OVERLAY) and len(find(DESKTOP)) == 2))
 finally:
     close(kwin, shell)
 
@@ -430,6 +457,10 @@ if shutil.which("kscreen-doctor"):
         check("com escala de 150%, a barra continua inteira", wait(lambda: [box(w) for w in find(BAR)] == [(0, 0, 1280, 28)]), find(BAR))
         check("e a dock centralizada", wait(lambda: find(DOCK) and all(abs(w["x"] + w["w"] / 2 - 640) <= 1 and w["y"] + w["h"] == 710
                                                                        for w in find(DOCK))), find(DOCK))
+        pointer("move", 18, 14, "click")
+        check("o lançador acompanha a escala de 150%", wait(lambda: [box(w) for w in find(OVERLAY)] == [(0, 0, 1280, 720)]), find(OVERLAY))
+        press("esc")
+        check("Esc fecha o lançador", wait(lambda: not find(OVERLAY) and len(find(DESKTOP)) == 1))
     finally:
         close(kwin, shell)
 else:

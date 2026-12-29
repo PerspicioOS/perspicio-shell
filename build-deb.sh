@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 find . -type f -exec touch {} +
 
 if ! dpkg -s qml6-module-perspicio-ui >/dev/null 2>&1; then
-    echo "Falta a Perspicio UI 0.1.4. Ela está no repositório APT do Perspicio OS:"
+    echo "Falta a Perspicio UI 0.1.5. Ela está no repositório APT do Perspicio OS:"
     echo "    sudo apt install qml6-module-perspicio-ui"
     exit 1
 fi

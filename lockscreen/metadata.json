@@ -1,0 +1,12 @@
+{
+    "KPackageStructure": "Plasma/Shell",
+    "KPlugin": {
+        "Id": "org.perspicioos.shell.lockscreen",
+        "Name": "Perspicio Lock Screen",
+        "Name[pt_BR]": "Tela de bloqueio Perspicio",
+        "Description": "Session lock screen for Perspicio Shell",
+        "License": "MIT",
+        "Version": "0.2.0~teste5+ui2"
+    },
+    "X-Plasma-APIVersion": "2"
+}

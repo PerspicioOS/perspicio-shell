@@ -75,6 +75,35 @@ private slots:
         QCOMPARE(value(0, "summary").toString(), u"20%"_s);
     }
 
+    void isolatesDbusSenders()
+    {
+        const uint id = notify(u"Original"_s);
+        QVERIFY(id > 0);
+        const auto other = QDBusConnection::connectToBus(QDBusConnection::SessionBus, u"segundo-cliente"_s);
+        QDBusMessage call = QDBusMessage::createMethodCall(u"org.freedesktop.Notifications"_s, u"/org/freedesktop/Notifications"_s,
+                                                           u"org.freedesktop.Notifications"_s, u"CloseNotification"_s);
+        call << id;
+        auto reply = other.asyncCall(call);
+        QTRY_VERIFY(reply.isFinished());
+        QCOMPARE(reply.reply().type(), QDBusMessage::ErrorMessage);
+        QCOMPARE(server->count(), 1);
+        QDBusMessage replace = QDBusMessage::createMethodCall(u"org.freedesktop.Notifications"_s, u"/org/freedesktop/Notifications"_s,
+                                                              u"org.freedesktop.Notifications"_s, u"Notify"_s);
+        replace << u"Outro"_s << id << QString() << u"Outro aviso"_s << QString() << QStringList() << QVariantMap() << -1;
+        auto result = other.asyncCall(replace);
+        QTRY_VERIFY(result.isFinished());
+        QDBusReply<uint> replacement = result;
+        QVERIFY(replacement.isValid());
+        QVERIFY(replacement.value() != id);
+        QCOMPARE(server->count(), 2);
+        QCOMPARE(value(1, "summary").toString(), u"Original"_s);
+        auto own = client.asyncCall(call);
+        QTRY_VERIFY(own.isFinished());
+        QCOMPARE(own.reply().type(), QDBusMessage::ReplyMessage);
+        QCOMPARE(server->count(), 1);
+        QDBusConnection::disconnectFromBus(u"segundo-cliente"_s);
+    }
+
     void expiresButStaysInTheList()
     {
         notify(u"Rápida"_s, {}, {}, {}, 100);
