@@ -1,5 +1,11 @@
 # Mudanças
 
+## 0.2.0 (versão oficial)
+
+- Consolida as melhorias e correções das etapas de desenvolvimento da 0.2.0.
+- Preserva o comportamento validado na revisão teste5+ui3, com correção dos cliques do lançador e do layout do menu contextual.
+- Versão do pacote e do executável sem sufixos de teste.
+
 ## 0.2.0~teste5+ui2 (revisão visual da Etapa 5)
 
 - Ações da tela bloqueada com ícone e legenda, estilo painel de energia.

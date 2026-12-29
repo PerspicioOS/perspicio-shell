@@ -1,3 +1,11 @@
+perspicio-shell (0.2.0) unstable; urgency=medium
+
+  * Publicacao oficial da versao 0.2.0, sem sufixo de testes.
+  * Consolida as melhorias de desempenho, lancador, dock e tela bloqueada
+    das revisoes de desenvolvimento anteriores, sem alterar comportamento.
+
+ -- Perspicio OS <contato@perspicio.invalid>  Tue, 29 Dec 2026 09:30:00 -0300
+
 perspicio-shell (0.2.0~teste5+ui3) unstable; urgency=medium
 
   * Lancador: separar o gesto de fechamento do fundo dos cliques nos aplicativos.

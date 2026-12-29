@@ -1,6 +1,6 @@
 # Perspicio Shell
 
-Shell gráfica própria do **Perspicio OS** (versão 0.2.0~teste5+ui3 (Etapa 5 de desenvolvimento)): barra superior, dock, lançador de aplicativos e
+Shell gráfica própria do **Perspicio OS** (versão 0.2.0): barra superior, dock, lançador de aplicativos e
 uma sessão separada na tela de login. C++17, Qt 6, QML e Perspicio UI, com o KWin em Wayland como
 gerenciador de janelas. Licença MIT.
 
@@ -12,7 +12,7 @@ Precisa da Perspicio UI 0.1.5 estável (`qml6-module-perspicio-ui`), que vem do 
 
 ```sh
 ./build-deb.sh                                    # instala o necessário para compilar e gera o .deb
-sudo apt install ../perspicio-shell_0.2.0~teste5+ui3_amd64.deb
+sudo apt install ../perspicio-shell_0.2.0_amd64.deb
 ```
 
 Saia da sessão e, na tela de login, escolha **Perspicio Shell** na lista de sessões. O **Plasma continua
