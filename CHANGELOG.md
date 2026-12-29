@@ -1,5 +1,9 @@
 # Mudanças
 
+## Tema SDDM 0.1.0 (versão oficial)
+
+- Primeira versão oficial do tema de login opcional (`perspicio-sddm-theme`), igual à 0.1.0~teste2.
+
 ## 0.2.0 (versão oficial)
 
 - Consolida as melhorias e correções das etapas de desenvolvimento da 0.2.0.

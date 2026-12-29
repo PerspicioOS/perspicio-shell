@@ -14,6 +14,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      kind: ${{ steps.kind.outputs.kind }}
 
     container:
       image: debian:13
@@ -163,18 +165,25 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
+          KIND: ${{ needs.build.outputs.kind }}
         run: |
           set -euo pipefail
           tag="$GITHUB_REF_NAME"
+          # O tema SDDM tem numeração própria e nunca ocupa o lugar da Shell como versão mais recente
+          case "$KIND" in
+            shell) name="Perspicio Shell"; latest=true ;;
+            sddm) name="Perspicio Login"; latest=false ;;
+            *) echo "Pacote desconhecido: $KIND" >&2; exit 1 ;;
+          esac
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$tag" artifacts/*.deb artifacts/SHA256SUMS \
               --repo "$GITHUB_REPOSITORY"
           elif [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             gh release create "$tag" artifacts/*.deb artifacts/SHA256SUMS \
-              --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
-              --title "Perspicio Shell ${tag#v}" --notes "Versão oficial. Pacote gerado e atestado pelo workflow oficial."
+              --repo "$GITHUB_REPOSITORY" --verify-tag --latest="$latest" \
+              --title "$name ${tag#v}" --notes "Versão oficial. Pacote gerado e atestado pelo workflow oficial."
           else
             gh release create "$tag" artifacts/*.deb artifacts/SHA256SUMS \
               --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
-              --title "Perspicio Shell ${tag#v}" --notes "Versão de testes. Pacote gerado e atestado pelo workflow oficial."
+              --title "$name ${tag#v}" --notes "Versão de testes. Pacote gerado e atestado pelo workflow oficial."
           fi

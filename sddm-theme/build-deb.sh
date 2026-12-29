@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 set -eu
 cd "$(dirname "$0")"
-version='0.1.0~teste2'
+version='0.1.0'
 output="${1:-../perspicio-sddm-theme_${version}_all.deb}"
 case "$output" in /*) ;; *) output="$PWD/$output";; esac
 pkg=$(mktemp -d)
