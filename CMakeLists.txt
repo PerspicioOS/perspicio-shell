@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.21)
 project(PerspicioShell VERSION 0.2.0 LANGUAGES CXX
         DESCRIPTION "Graphical shell for Perspicio OS")
 
-set(SHELL_PACKAGE_VERSION "${PROJECT_VERSION}~teste5")
+set(SHELL_PACKAGE_VERSION "${PROJECT_VERSION}~teste5+ui3")
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)

@@ -1,3 +1,12 @@
+perspicio-shell (0.2.0~teste5+ui3) unstable; urgency=medium
+
+  * Lancador: separar o gesto de fechamento do fundo dos cliques nos aplicativos.
+  * Testes de interacao: aguardar layout dos delegates e abertura do menu,
+    mantendo os cliques reais, a fixacao por ID e o marcador de execucao.
+  * Preservar janela de bloqueio, tema SDDM e integridade do APT.
+
+ -- Perspicio OS <contato@perspicio.invalid>  Tue, 29 Dec 2026 08:45:00 -0300
+
 perspicio-shell (0.2.0~teste5+ui2) unstable; urgency=medium
 
   * Tela bloqueada: acoes com icone e legenda no estilo do painel de energia.

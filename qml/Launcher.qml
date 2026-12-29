@@ -93,16 +93,27 @@ Window {
     }
 
     Rectangle {
+        id: backdrop
         anchors.fill: parent
         readonly property color glass: Theme.windowBackground(blur.available)
         color: blur.available && !Theme.reduceTransparency ? glass
             : Qt.rgba(glass.r, glass.g, glass.b, 1)
 
-        // Apenas o fundo, atrás da grade e da pesquisa. O canto do antigo botão
-        // da barra superior continua sendo um ponto de saída com um clique.
+        // Um grab passivo não disputa o clique com o delegate ou com o menu.
+        // Só a área livre fora da grade e do cabeçalho pode fechar a janela.
+        // Inclusive o canto do antigo botão da barra superior.
         TapHandler {
-            gesturePolicy: TapHandler.ReleaseWithinBounds
-            onTapped: launcher.closeLauncher()
+            acceptedButtons: Qt.LeftButton
+            gesturePolicy: TapHandler.DragThreshold
+            onTapped: point => {
+                if (menu.visible)
+                    return
+                const pos = point.position
+                if (header.contains(header.mapFromItem(backdrop, pos))
+                        || grid.contains(grid.mapFromItem(backdrop, pos)))
+                    return
+                launcher.closeLauncher()
+            }
         }
     }
 
@@ -234,6 +245,7 @@ Window {
             HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
             TapHandler {
                 id: tap
+                acceptedButtons: Qt.LeftButton
                 // Grab passivo: a rolagem por arraste continua disponível.
                 gesturePolicy: TapHandler.DragThreshold
                 onPressedChanged: if (pressed) cell.pressedId = cell.appId

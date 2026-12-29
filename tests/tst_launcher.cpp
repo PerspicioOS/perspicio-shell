@@ -71,6 +71,20 @@ class TestLauncher : public QObject
         return window() ? window()->findChild<QQuickItem *>(name) : nullptr;
     }
 
+    // O GridView adia parte da atualização dos delegates até o polish.
+    // Não enviamos eventos a um delegate antigo ou fora da área visível.
+    void waitForCell(QQuickItem *grid, const QString &id)
+    {
+        QVERIFY(QMetaObject::invokeMethod(grid, "forceLayout"));
+        const auto currentCell = [grid] {
+            return grid->property("currentItem").value<QQuickItem *>();
+        };
+        QTRY_VERIFY(currentCell() && currentCell()->isVisible()
+                    && currentCell()->property("appId").toString() == id
+                    && currentCell()->width() > 0 && currentCell()->height() > 0
+                    && grid->contains(grid->mapFromScene(center(currentCell()))));
+    }
+
 private slots:
     void initTestCase()
     {
@@ -278,33 +292,39 @@ private slots:
         QVERIFY(grid && search);
         search->setProperty("text", u"musica"_s);
         QTRY_COMPARE(grid->property("count").toInt(), 1);
-        QTRY_VERIFY(grid->property("currentItem").value<QQuickItem *>());
+        waitForCell(grid, u"launcher-0999.desktop"_s);
         auto *cell = grid->property("currentItem").value<QQuickItem *>();
+        QVERIFY(cell);
         const QString id = cell->property("appId").toString();
         QCOMPARE(id, u"launcher-0999.desktop"_s);
         auto *menu = w->findChild<QObject *>(u"launcherMenu"_s);
         QVERIFY(menu);
         QTest::mouseClick(w, Qt::RightButton, {}, center(cell));
-        QTRY_VERIFY(menu->property("visible").toBool());
+        QTRY_VERIFY(menu->property("opened").toBool());
         QCOMPARE(menu->property("appId").toString(), id);
         QVERIFY(!menu->property("pinned").toBool());
         // O menu guarda o ID, não o índice que pode mudar com o filtro.
         search->setProperty("text", u"aplicativo 0000"_s);
         QTRY_COMPARE(grid->property("count").toInt(), 1);
+        waitForCell(grid, u"launcher-0000.desktop"_s);
         QCOMPARE(menu->property("appId").toString(), id);
         QQuickItem *pin = nullptr;
         QVERIFY(QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem *, pin), Q_ARG(int, 1)));
         QVERIFY(pin);
+        QTRY_VERIFY(pin->isVisible() && pin->width() > 0 && pin->height() > 0);
+        QVERIFY(w->contentItem()->contains(w->contentItem()->mapFromScene(center(pin))));
+        QTest::mouseMove(w, center(pin));
         QTest::mouseClick(w, Qt::LeftButton, {}, center(pin));
         QTRY_VERIFY(!menu->property("visible").toBool());
         QVERIFY(DockModel::instance()->isPinned(id));
         QVERIFY(!DockModel::instance()->isPinned(u"launcher-0000.desktop"_s));
         QTRY_VERIFY(search->hasActiveFocus());
         search->setProperty("text", u"musica"_s);
-        QTRY_VERIFY(grid->property("currentItem").value<QQuickItem *>());
+        waitForCell(grid, u"launcher-0999.desktop"_s);
         cell = grid->property("currentItem").value<QQuickItem *>();
+        QVERIFY(cell);
         QTest::mouseClick(w, Qt::RightButton, {}, center(cell));
-        QTRY_VERIFY(menu->property("visible").toBool());
+        QTRY_VERIFY(menu->property("opened").toBool());
         QVERIFY(menu->property("pinned").toBool());
         QTest::keyClick(w, Qt::Key_Escape);
         QTRY_VERIFY(!menu->property("visible").toBool());
@@ -333,21 +353,26 @@ private slots:
         QVERIFY(grid && search);
         search->setProperty("text", u"musica"_s);
         QTRY_COMPARE(grid->property("count").toInt(), 1);
-        QTRY_VERIFY(grid->property("currentItem").value<QQuickItem *>());
+        waitForCell(grid, u"launcher-0999.desktop"_s);
         auto *cell = grid->property("currentItem").value<QQuickItem *>();
+        QVERIFY(cell);
         QCOMPARE(cell->property("appId").toString(), u"launcher-0999.desktop"_s);
         if (method == u"keyboard"_s) {
             QTest::keyClick(w, Qt::Key_Return);
         } else if (method == u"pointer"_s) {
+            QTest::mouseMove(w, center(cell));
             QTest::mouseClick(w, Qt::LeftButton, {}, center(cell));
         } else {
             auto *menu = w->findChild<QObject *>(u"launcherMenu"_s);
             QVERIFY(menu);
             QTest::mouseClick(w, Qt::RightButton, {}, center(cell));
-            QTRY_VERIFY(menu->property("visible").toBool());
+            QTRY_VERIFY(menu->property("opened").toBool());
             QQuickItem *open = nullptr;
             QVERIFY(QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem *, open), Q_ARG(int, 0)));
             QVERIFY(open);
+            QTRY_VERIFY(open->isVisible() && open->width() > 0 && open->height() > 0);
+            QVERIFY(w->contentItem()->contains(w->contentItem()->mapFromScene(center(open))));
+            QTest::mouseMove(w, center(open));
             QTest::mouseClick(w, Qt::LeftButton, {}, center(open));
         }
         QTRY_VERIFY(!window());
