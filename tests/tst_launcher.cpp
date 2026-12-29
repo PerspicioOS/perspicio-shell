@@ -23,6 +23,7 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QScreen>
+#include <QSignalSpy>
 #include <QTest>
 #include <QTextStream>
 #include <QtMath>
@@ -311,8 +312,16 @@ private slots:
         QQuickItem *pin = nullptr;
         QVERIFY(QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem *, pin), Q_ARG(int, 1)));
         QVERIFY(pin);
+        QQuickItem *openItem = nullptr;
+        QVERIFY(QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem *, openItem), Q_ARG(int, 0)));
+        QVERIFY(openItem);
         QTRY_VERIFY(pin->isVisible() && pin->width() > 0 && pin->height() > 0);
+        QTRY_VERIFY(openItem->isVisible() && openItem->height() > 0
+                    && center(pin).y() > center(openItem).y());
         QVERIFY(w->contentItem()->contains(w->contentItem()->mapFromScene(center(pin))));
+        auto *menuContent = menu->property("contentItem").value<QQuickItem *>();
+        QVERIFY(menuContent);
+        QTRY_VERIFY(menuContent->contains(menuContent->mapFromScene(center(pin))));
         QTest::mouseMove(w, center(pin));
         QTest::mouseClick(w, Qt::LeftButton, {}, center(pin));
         QTRY_VERIFY(!menu->property("visible").toBool());
@@ -370,10 +379,21 @@ private slots:
             QQuickItem *open = nullptr;
             QVERIFY(QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem *, open), Q_ARG(int, 0)));
             QVERIFY(open);
+            QQuickItem *pinItem = nullptr;
+            QVERIFY(QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem *, pinItem), Q_ARG(int, 1)));
+            QVERIFY(pinItem);
             QTRY_VERIFY(open->isVisible() && open->width() > 0 && open->height() > 0);
+            QTRY_VERIFY(pinItem->isVisible() && pinItem->height() > 0
+                        && center(pinItem).y() > center(open).y());
             QVERIFY(w->contentItem()->contains(w->contentItem()->mapFromScene(center(open))));
+            auto *menuContent = menu->property("contentItem").value<QQuickItem *>();
+            QVERIFY(menuContent);
+            QTRY_VERIFY(menuContent->contains(menuContent->mapFromScene(center(open))));
+            QSignalSpy triggered(open, SIGNAL(triggered()));
+            QVERIFY(triggered.isValid());
             QTest::mouseMove(w, center(open));
             QTest::mouseClick(w, Qt::LeftButton, {}, center(open));
+            QTRY_COMPARE(triggered.size(), 1);
         }
         QTRY_VERIFY(!window());
         QTRY_VERIFY(old.isNull());

@@ -291,6 +291,10 @@ Window {
         objectName: "launcherMenu"
         // Não cria outra superfície Wayland nem disputa o foco com o lançador.
         popupType: Popup.Item
+        // As duas ações estão sempre visíveis. O ListView do Menu pode iniciar
+        // com contentHeight zero até o primeiro polish; reserve a altura real
+        // desde a abertura, sem depender da criação tardia das linhas.
+        height: count * Theme.menuItemHeight + topPadding + bottomPadding
         property string appId
         readonly property bool pinned: appId !== "" && visible && DockModel.isPinned(appId)
         onClosed: if (launcher.visible) search.forceActiveFocus()

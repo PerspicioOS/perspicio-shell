@@ -1,6 +1,7 @@
 perspicio-shell (0.2.0~teste5+ui3) unstable; urgency=medium
 
   * Lancador: separar o gesto de fechamento do fundo dos cliques nos aplicativos.
+  * Menu contextual: reservar a altura das duas acoes antes do layout do Qt.
   * Testes de interacao: aguardar layout dos delegates e abertura do menu,
     mantendo os cliques reais, a fixacao por ID e o marcador de execucao.
   * Preservar janela de bloqueio, tema SDDM e integridade do APT.
