@@ -42,6 +42,13 @@ printf 'activation %s\n' "$*" >> "$MOCK_LOG"
 exit "${MOCK_IMPORT_FAIL:-0}"
 MOCK
 chmod +x "$root/bin/"*
+# "! comando" nunca encerra o script com "set -e"; a ausência precisa de um exit explícito.
+absent() {
+    if grep -q -- "$1" "$MOCK_LOG"; then
+        echo "FALHA: não deveria aparecer no registro: $1" >&2
+        exit 1
+    fi
+}
 # Insecure runtime or symlink is rejected before systemd is touched.
 chmod 775 "$root/runtime"
 if sh "$root/session"; then exit 1; fi
@@ -62,8 +69,8 @@ export UNRELATED_PRIVATE_TOKEN="not-for-the-user-manager"
 if sh "$root/session"; then exit 1; fi
 grep -q '^shell --save-session-env .*PLASMA_DEFAULT_SHELL' "$MOCK_LOG"
 grep -q '^shell --restore-session-env ' "$MOCK_LOG"
-! grep -q '^systemctl .*stop ' "$MOCK_LOG"
-! grep -q 'UNRELATED_PRIVATE_TOKEN' "$MOCK_LOG"
+absent '^systemctl .*stop '
+absent 'UNRELATED_PRIVATE_TOKEN'
 test -z "$(find "$root/runtime" -mindepth 1 -type d -print)"
 # Failed unit start rolls back after stopping only the session being started.
 : > "$MOCK_LOG"
@@ -73,6 +80,6 @@ grep -q '^systemctl --user stop perspicio-shell-session.target graphical-session
 grep -q '^shell --restore-session-env ' "$MOCK_LOG"
 test -z "$(find "$root/runtime" -mindepth 1 -type d -print)"
 grep -q '^systemctl --user set-environment PLASMA_DEFAULT_SHELL=org.perspicioos.shell.lockscreen$' "$MOCK_LOG"
-! grep '^activation ' "$MOCK_LOG" | grep -q 'PLASMA_DEFAULT_SHELL'
+absent '^activation .*PLASMA_DEFAULT_SHELL'
 test ! -e "$root/config/plasmashellrc"
 echo "ok: runtime, concorrência, importação parcial e falha de inicialização"

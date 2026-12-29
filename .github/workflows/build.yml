@@ -109,6 +109,12 @@ jobs:
           chown -R tester .
           su tester -c "python3 -u tests/integration/run.py obj-x86_64-linux-gnu"
 
+      # O ctest pula este teste, porque o pacote é compilado como administrador
+      - name: Session safety test
+        if: steps.kind.outputs.kind == 'shell'
+        run: |
+          su tester -c "sh tests/session-safety.sh ."
+
       - name: Validate packages
         run: |
           mkdir -p artifacts
